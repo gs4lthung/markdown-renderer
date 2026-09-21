@@ -6,9 +6,10 @@ This directory contains the KaTeX library for math rendering.
 
 - katex.min.css - KaTeX stylesheet
 - katex.min.js - KaTeX JavaScript library
-- fonts/ - the KaTeX webfonts (.woff2) katex.min.css references, pulled from
-  the official katex@0.16.9 npm package. Without these, KaTeX still renders
-  correct math structure but falls back to the browser's default fonts.
+- fonts/ - the KaTeX webfonts (.woff2, .woff, .ttf) katex.min.css references,
+  pulled from the official katex@0.16.9 npm package. Without these, KaTeX
+  still renders correct math structure but falls back to the browser's
+  default fonts.
 
 ## Usage
 

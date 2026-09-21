@@ -260,8 +260,9 @@ function render(src) {
         }
       } catch {}
     }
-    if (!id) return;
+    if (id === null) return;
     e.preventDefault();
+    if (!id) return;
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
