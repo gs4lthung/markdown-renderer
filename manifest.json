@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Markdown Viewer",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "description": "Renders Markdown files beautifully in your browser with syntax highlighting, TOC, and dark mode.",
 
   "permissions": ["storage"],
@@ -10,7 +10,7 @@
   "content_scripts": [
     {
       "matches": ["file:///*"],
-      "js": ["content.js"],
+      "js": ["parser.js", "diagram-math.js", "lightbox.js", "editor.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_end",
       "all_frames": false
@@ -40,7 +40,7 @@
 
   "web_accessible_resources": [
     {
-      "resources": ["icons/*", "mermaid.min.js", "bridge.js", "katex/*"],
+      "resources": ["icons/*", "mermaid.min.js", "bridge.js", "katex/*", "katex/fonts/*"],
       "matches": ["<all_urls>"]
     }
   ],

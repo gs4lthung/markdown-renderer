@@ -142,6 +142,15 @@ html, body { height: 100%; overflow: hidden; }
 
 #md-bar {
   flex-shrink: 0;
+  /* Belt-and-suspenders: #md-bar is meant to sit outside #md-content's own
+     scroll region (which has its own overflow-y: auto) and never move. But a
+     layout shift while content is still loading (a Mermaid diagram or KaTeX
+     block finishing async) can occasionally cause the browser to adjust an
+     outer scroll position instead of #md-content's, permanently scrolling
+     the header out of view with nothing to bring it back. Sticky pins it to
+     the top of whatever ends up scrolling, so that can't happen. */
+  position: sticky;
+  top: 0;
   z-index: 100;
   display: flex;
   align-items: center;
@@ -200,6 +209,14 @@ html, body { height: 100%; overflow: hidden; }
   user-select: none;
 }
 .nav-badge svg { stroke: #7c3aed; flex-shrink: 0; }
+
+/* LaTeX support badge — distinct accent so it reads as a separate feature */
+.nav-badge.nav-badge-latex {
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.1);
+  border-color: rgba(22, 163, 74, 0.25);
+}
+.nav-badge.nav-badge-latex svg { stroke: #16a34a; }
 
 #md-layout {
   display: flex;
@@ -1037,12 +1054,22 @@ html, body { height: 100%; overflow: hidden; }
 
 .math-block {
   display: block;
-  margin: 1.5em 0;
-  padding: 1em;
+  margin: 1em 0;
+  padding: 0.75em 1em;
   text-align: center;
   background: var(--bg-alt);
   border-radius: 8px;
   overflow-x: auto;
+}
+/* KaTeX's own .katex-display already adds margin: 1em 0 around the formula
+   it renders — left in place, that stacks with .math-block's own margin
+   and padding above, roughly doubling the whitespace around every formula. */
+.math-block .katex-display {
+  margin: 0;
+}
+
+.math-pending {
+  opacity: 0.6;
 }
 
 .math-error {
@@ -1052,7 +1079,9 @@ html, body { height: 100%; overflow: hidden; }
 }
 
 /* KaTeX custom styling for dark theme */
-[data-theme="dark"] .math-block,
+[data-theme="dark"] .math-block {
+  background: var(--bg-code);
+}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .math-block {
     background: var(--bg-code);
@@ -1121,6 +1150,29 @@ html, body { height: 100%; overflow: hidden; }
   border-right: 2px solid var(--border);
 }
 #md-layout[data-mode="split"] #md-content     { flex: 1; min-width: 0; }
+
+/* ── Heading Connector (split mode) ────────────────────────────────────────────
+   Shows which heading in the preview matches which line in the source, since
+   the two panes scroll by position ratio and can drift apart when a block
+   (a diagram, a math box) takes very different vertical space in each. */
+#md-heading-connector {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+#md-heading-connector.visible { opacity: 1; }
+#md-heading-connector path {
+  fill: none;
+  stroke: var(--link);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.55;
+}
 
 /* ── Format Toolbar ──────────────────────────────────────────────────────────── */
 #md-fmt-bar {

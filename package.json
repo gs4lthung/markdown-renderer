@@ -1,0 +1,8 @@
+{
+  "name": "markdown-viewer-extension",
+  "private": true,
+  "description": "Regression tests for the Markdown Viewer extension's hand-rolled parser (parser.js). No runtime dependencies — the extension itself ships with zero build step.",
+  "scripts": {
+    "test": "node --test test/**/*.test.js"
+  }
+}

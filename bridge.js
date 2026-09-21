@@ -24,3 +24,18 @@ document.addEventListener('_mv_req', async function (e) {
     document.dispatchEvent(new CustomEvent('_mv_res', { detail: { id, error: err.message } }));
   }
 });
+
+document.addEventListener('_mv_math_req', function (e) {
+  const { id, tex, displayMode } = e.detail;
+  try {
+    const html = window.katex.renderToString(tex, {
+      displayMode: displayMode,
+      throwOnError: false,
+      trust: true,
+      strict: false,
+    });
+    document.dispatchEvent(new CustomEvent('_mv_math_res', { detail: { id, html } }));
+  } catch (err) {
+    document.dispatchEvent(new CustomEvent('_mv_math_res', { detail: { id, error: err.message } }));
+  }
+});
