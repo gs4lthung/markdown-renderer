@@ -12,7 +12,7 @@ document.addEventListener('_mv_req', async function (e) {
       window.mermaid.initialize({
         startOnLoad: false,
         theme: theme,
-        securityLevel: 'loose',
+        securityLevel: 'strict',
         fontFamily: 'inherit',
         suppressErrorRendering: false,
       });
@@ -31,7 +31,7 @@ document.addEventListener('_mv_math_req', function (e) {
     const html = window.katex.renderToString(tex, {
       displayMode: displayMode,
       throwOnError: false,
-      trust: true,
+      trust: false,
       strict: false,
     });
     document.dispatchEvent(new CustomEvent('_mv_math_res', { detail: { id, html } }));

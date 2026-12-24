@@ -65,7 +65,23 @@ function highlight(code, lang) {
   let result = code;
   const placeholder = [];
 
-  const addSpan = (cls, text) => `<span class="sh-${cls}">${text}</span>`;
+  // Each span is stored behind an opaque \x00S<n>\x00 token so later passes
+  // can't match inside markup an earlier pass generated (e.g. the keyword
+  // `class` inside <span class="sh-str">). Tokens nest, so restore() loops.
+  const spans = [];
+  const addSpan = (cls, text) => {
+    spans.push(`<span class="sh-${cls}">${text}</span>`);
+    return `\x00S${spans.length - 1}\x00`;
+  };
+  const restore = r => {
+    let prev;
+    do {
+      prev = r;
+      r = r.replace(/\x00S(\d+)\x00/g, (_, i) => spans[+i])
+           .replace(/\x00P(\d+)\x00/g, (_, i) => placeholder[+i]);
+    } while (r !== prev);
+    return r;
+  };
 
   // Strings — matched before entity protection below, because the code
   // passed in has already been through esc() (called by parseMarkdown before
@@ -141,16 +157,13 @@ function highlight(code, lang) {
     result = result.replace(/\b(HTTP\/[\d.]+)/g, m => addSpan('kw', m));
     result = result.replace(/\b([1-5]\d{2})\b/g, m => addSpan('num', m));
     result = result.replace(/^([\w-]+)(\s*:)/gm, (_, name, colon) => addSpan('key', name) + colon);
-    return result;
+    return restore(result);
   }
 
   // Function calls
   result = result.replace(/\b([\w$]+)(\s*\()/g, (_, fn, paren) => addSpan('fn', fn) + paren);
 
-  // Restore placeholders
-  result = result.replace(/\x00P(\d+)\x00/g, (_, i) => placeholder[+i]);
-
-  return result;
+  return restore(result);
 }
 
 // ── Emoji Support ─────────────────────────────────────────────────────────────
@@ -289,16 +302,34 @@ function parseInline(text) {
   // Emoji parsing
   text = parseEmojis(text);
 
+  // Generated link/image markup is shielded behind opaque tokens (like math
+  // above) so the emphasis/sup/autolink regexes below can't rewrite text
+  // inside a URL — e.g. the "_" pair in "wiki/Foo_(bar)_baz".
+  const htmlTokens = [];
+  const shield = h => `\x00HT${htmlTokens.push(h) - 1}\x00`;
+
   // Images before links
-  text = text.replace(/!\[([^\]]*)\]\(([^)\s"]+)(?:\s+"([^"]*)")?\)/g, (_, alt, src, title) =>
-    `<div class="img-wrap"><img src="${src}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''} loading="lazy"><button class="img-download-btn" title="Download image" data-src="${esc(src)}" data-alt="${esc(alt)}"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>${title ? `<div class="img-caption">${esc(title)}</div>` : ''}</div>`
-  );
+  text = text.replace(/!\[([^\]]*)\]\(((?:[^()\s"]|\([^()\s"]*\))+)(?:\s+"([^"]*)")?\)/g, (_, alt, src, title) => shield(
+    `<div class="img-wrap"><img src="${esc(src)}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''} loading="lazy"><button class="img-download-btn" title="Download image" data-src="${esc(src)}" data-alt="${esc(alt)}"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>${title ? `<div class="img-caption">${esc(title)}</div>` : ''}</div>`
+  ));
 
   // Links
-  text = text.replace(/\[([^\]]+)\]\(([^)\s"]+)(?:\s+"([^"]*)")?\)/g, (_, label, href, title) => {
+  text = text.replace(/\[([^\]]+)\]\(((?:[^()\s"]|\([^()\s"]*\))+)(?:\s+"([^"]*)")?\)/g, (_, label, href, title) => {
     const ext = /^https?:\/\//.test(href);
-    return `<a href="${href}"${title ? ` title="${esc(title)}"` : ''}${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>${label}</a>`;
+    return shield(`<a href="${esc(href)}"${title ? ` title="${esc(title)}"` : ''}${ext ? ' target="_blank" rel="noopener noreferrer"' : ''}>`) + label + '</a>';
   });
+
+  // CommonMark angle-bracket autolinks: <https://…> and <mailto:…>
+  text = text.replace(/<((?:https?:\/\/|mailto:)[^\s<>]+)>/gi, (_, url) => {
+    const label = url.replace(/^mailto:/i, '');
+    const ext = /^https?:/i.test(url) ? ' target="_blank" rel="noopener noreferrer"' : '';
+    return shield(`<a href="${esc(url)}"${ext}>${esc(label)}</a>`);
+  });
+
+  // Auto-links (bare URLs not already a link target or label). Done before
+  // emphasis so underscores inside the URL survive.
+  text = text.replace(/(?<![="'>\x00])(https?:\/\/[^\s<>")\]\x00]+)/g,
+    url => shield(`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`));
 
   // Bold + Italic
   text = text.replace(/(\*\*\*|___)(.+?)\1/g, (_, __, t) => `<strong><em>${t}</em></strong>`);
@@ -311,14 +342,11 @@ function parseInline(text) {
   text = text.replace(/==(.+?)==/g, '<mark>$1</mark>');
   text = text.replace(/\^(.+?)\^/g, '<sup>$1</sup>');
 
-  // Auto-links (bare URLs not inside href="...")
-  text = text.replace(/(?<![="'>])(https?:\/\/[^\s<>")\]]+)/g,
-    '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
-
   // Hard line break
   text = text.replace(/  \n|\\n/g, '<br>').replace(/\n/g, ' ');
 
-  // Restore shielded math placeholders last.
+  // Restore shielded link/image markup, then math placeholders last.
+  text = text.replace(/\x00HT(\d+)\x00/g, (_, i) => htmlTokens[+i]);
   text = text.replace(/\x00MX(\d+)\x00/g, (_, i) => mathTokens[+i]);
 
   return text;
@@ -617,7 +645,140 @@ function parseMarkdown(src) {
     return `<div class="math-pending" data-tex="${esc(tex)}" data-display="true">${esc('$$' + tex + '$$')}</div>`;
   });
 
-  return src;
+  return sanitizeHtml(src);
+}
+
+// ── HTML Sanitizer ───────────────────────────────────────────────────────────
+// Markdown files are untrusted input (often downloaded), and raw HTML in them
+// passes through the parser verbatim. Everything parseMarkdown() returns is
+// re-tokenized here against an allowlist: unknown tags are escaped to text,
+// dangerous elements are dropped with their content, `on*` and unknown
+// attributes are removed, and URL attributes are scheme-checked. String-based
+// (no DOMParser) so it runs under Node for the tests.
+
+const SAFE_TAGS = new Set([
+  // Parser output
+  'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'strong', 'em', 'del', 'mark',
+  'sup', 'sub', 'br', 'hr', 'blockquote', 'ul', 'ol', 'li', 'label', 'input',
+  'div', 'span', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'pre',
+  'code', 'button', 'img',
+  'svg', 'path', 'polyline', 'line', 'circle', 'rect', 'g',
+  // Common inline HTML in READMEs
+  'details', 'summary', 'kbd', 'b', 'i', 'u', 's', 'ins', 'small', 'abbr',
+  'cite', 'q', 'var', 'samp', 'dl', 'dt', 'dd', 'figure', 'figcaption',
+  'caption', 'colgroup', 'col', 'center', 'picture', 'wbr',
+]);
+
+// Removed together with everything between their open and close tags.
+const DROP_WITH_CONTENT = /<(script|style|iframe|object|embed|noscript|template|noembed|noframes|xmp|textarea|title|frameset|select)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+
+const GLOBAL_ATTRS = new Set(['class', 'id', 'title', 'lang', 'dir', 'role', 'align']);
+const TAG_ATTRS = {
+  a: ['href', 'name', 'target', 'rel'],
+  img: ['src', 'alt', 'width', 'height', 'loading'],
+  input: ['type', 'checked', 'disabled'],
+  button: ['type', 'data-src', 'data-alt'],
+  td: ['colspan', 'rowspan', 'style'],
+  th: ['colspan', 'rowspan', 'style'],
+  col: ['span', 'width'],
+  colgroup: ['span'],
+  ol: ['start', 'reversed', 'type'],
+  li: ['value'],
+  details: ['open'],
+  abbr: [],
+  q: ['cite'],
+  svg: ['width', 'height', 'viewbox', 'fill', 'stroke', 'stroke-width', 'aria-hidden', 'xmlns'],
+  path: ['d', 'fill', 'stroke', 'stroke-width'],
+  polyline: ['points', 'fill', 'stroke', 'stroke-width'],
+  line: ['x1', 'y1', 'x2', 'y2', 'stroke', 'stroke-width'],
+  circle: ['cx', 'cy', 'r', 'fill', 'stroke', 'stroke-width'],
+  rect: ['x', 'y', 'width', 'height', 'rx', 'ry', 'fill', 'stroke', 'stroke-width'],
+  g: ['fill', 'stroke', 'stroke-width'],
+};
+const URL_ATTRS = new Set(['href', 'src', 'data-src', 'cite']);
+const LINK_SCHEMES = new Set(['http', 'https', 'mailto', 'file']);
+const IMG_SCHEMES = new Set(['http', 'https', 'file']);
+
+const NAMED_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", colon: ':', tab: '\t', newline: '\n', nbsp: '\u00a0' };
+
+function decodeEntities(s) {
+  return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);?/gi, (m, ent) => {
+    if (ent[0] === '#') {
+      const code = ent[1] === 'x' || ent[1] === 'X' ? parseInt(ent.slice(2), 16) : parseInt(ent.slice(1), 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '';
+    }
+    const v = NAMED_ENTITIES[ent.toLowerCase()];
+    return v !== undefined ? v : m;
+  });
+}
+
+// Escape for a double-quoted attribute value without double-escaping
+// entities that are already present (e.g. esc()'d data-tex / data-diagram).
+function escAttr(v) {
+  return v.replace(/&(?!(?:#\d+|#x[0-9a-f]+|[a-z][a-z0-9]*);)/gi, '&amp;')
+    .replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+// Returns true when a URL attribute value is safe to keep.
+function isSafeUrl(raw, isImage) {
+  // Browsers ignore control chars and whitespace inside the scheme
+  // ("java\tscript:"), and entities are decoded before the URL is parsed.
+  const url = decodeEntities(raw).replace(/[\u0000-\u0020\u007f-\u009f]/g, '');
+  const m = url.match(/^([a-z][a-z0-9+.-]*):/i);
+  if (!m) return true; // relative path, #anchor, ?query, //host
+  const scheme = m[1].toLowerCase();
+  if (isImage && scheme === 'data') return /^data:image\/(png|gif|jpe?g|webp|bmp|avif|svg\+xml)[;,]/i.test(url);
+  return (isImage ? IMG_SCHEMES : LINK_SCHEMES).has(scheme);
+}
+
+const SAFE_STYLE = /^\s*text-align\s*:\s*(left|right|center|justify)\s*;?\s*$/i;
+const ATTR_RE = /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+// A complete tag, honouring quoted attribute values that may contain '>'.
+const TAG_RE = /<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:\s+[^\s"'>\/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>|</g;
+
+function sanitizeAttrs(tag, attrStr) {
+  const allowed = TAG_ATTRS[tag] || [];
+  const isImage = tag === 'img' || tag === 'button';
+  const out = [];
+  let hasBlankTarget = false;
+  ATTR_RE.lastIndex = 0;
+  let m;
+  while ((m = ATTR_RE.exec(attrStr))) {
+    const name = m[1].toLowerCase();
+    const value = m[2] !== undefined ? m[2] : m[3] !== undefined ? m[3] : m[4];
+    if (name.startsWith('on')) continue;
+    const ok = GLOBAL_ATTRS.has(name) || allowed.includes(name) ||
+      name.startsWith('aria-') ||
+      (tag !== 'button' && /^data-(tex|display|diagram)$/.test(name));
+    if (!ok) continue;
+    if (value === undefined) { out.push(name); continue; }
+    if (URL_ATTRS.has(name) && !isSafeUrl(value, isImage && name !== 'cite')) continue;
+    if (name === 'style' && !SAFE_STYLE.test(decodeEntities(value))) continue;
+    if (name === 'type' && tag === 'input' && value.toLowerCase() !== 'checkbox') return null;
+    if (name === 'target') {
+      if (value !== '_blank') continue;
+      hasBlankTarget = true;
+    }
+    if (name === 'rel') continue; // re-added below when needed
+    // SVG attribute names are case-sensitive in the serializer output.
+    out.push(`${name === 'viewbox' ? 'viewBox' : name}="${escAttr(value)}"`);
+  }
+  if (tag === 'input' && !out.includes('disabled')) out.push('disabled');
+  if (hasBlankTarget) out.push('rel="noopener noreferrer"');
+  return out;
+}
+
+function sanitizeHtml(html) {
+  html = html.replace(/<!--[\s\S]*?-->/g, '').replace(DROP_WITH_CONTENT, '');
+  return html.replace(TAG_RE, (match, close, rawTag, attrStr, selfClose) => {
+    if (rawTag === undefined) return '&lt;'; // stray '<' that isn't a full tag
+    const tag = rawTag.toLowerCase();
+    if (!SAFE_TAGS.has(tag)) return esc(match);
+    if (close) return `</${tag}>`;
+    const attrs = sanitizeAttrs(tag, attrStr || '');
+    if (attrs === null) return esc(match);
+    return `<${tag}${attrs.length ? ' ' + attrs.join(' ') : ''}${selfClose ? ' /' : ''}>`;
+  });
 }
 
 // ── Doc Title ────────────────────────────────────────────────────────────────
@@ -636,6 +797,6 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     esc, slugify, highlight, parseEmojis, parseMath,
     parseInline, parseList, parseTable, parseBlocks,
-    parseMarkdown, getDocTitle,
+    parseMarkdown, getDocTitle, sanitizeHtml, isSafeUrl,
   };
 }

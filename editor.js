@@ -152,8 +152,12 @@ function attachImageDownloadButtons(container) {
 
       } catch (error) {
         console.error('Failed to download image:', error);
-        // Fallback: open in new tab
-        window.open(src, '_blank');
+        // Fallback: open in new tab — only for plain web/file URLs, never
+        // javascript:/data: or anything else a Markdown file could smuggle in.
+        try {
+          const u = new URL(src, location.href);
+          if (['http:', 'https:', 'file:'].includes(u.protocol)) window.open(u.href, '_blank', 'noopener');
+        } catch {}
       }
     });
   });
