@@ -84,6 +84,10 @@ function render(src) {
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 12h4l2 8 4-16 2 8h4"/></svg>
             LaTeX
           </span>
+          <button id="btn-export" title="Export to Word (.docx) — Ctrl+Shift+E" aria-label="Export to DOCX">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M8 13l1.5 4 1.5-3 1.5 3 1.5-4"/></svg>
+            <span class="btn-label">DOCX</span>
+          </button>
           <button id="btn-search" title="Search (Ctrl+F)" aria-label="Search">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           </button>
@@ -169,6 +173,15 @@ function render(src) {
   document.getElementById('btn-dl').addEventListener('click', () => {
     const ta = document.getElementById('md-editor');
     downloadFile(ta ? ta.value : rawContent);
+  });
+
+  // ── Export to DOCX ────────────────────────────────────────────────────────
+  document.getElementById('btn-export').addEventListener('click', doExport);
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'E' || e.key === 'e')) {
+      e.preventDefault();
+      doExport();
+    }
   });
 
   // ── Editor textarea ───────────────────────────────────────────────────────
@@ -271,6 +284,61 @@ function render(src) {
   try {
     chrome.storage.local.get('theme', data => applyTheme(data.theme || 'auto'));
   } catch { applyTheme('auto'); }
+}
+
+// ── Export to DOCX ───────────────────────────────────────────────────────────
+
+const EXPORT_MD_EXT = /\.(md|markdown|mdown|mkd|mkdn|mdwn|mdtext)$/i;
+
+async function doExport() {
+  const btn = document.getElementById('btn-export');
+  if (!btn || btn.classList.contains('exporting')) return;
+  if (!window.MdDocx) { showToast('Export unavailable'); return; }
+  if (currentMode === 'edit' || currentMode === 'split') flushPreview();
+
+  // #md-content is itself the .md-body container (see render()).
+  const container = document.getElementById('md-content');
+  if (!container) { showToast('Nothing to export'); return; }
+
+  const orig = btn.innerHTML;
+  btn.classList.add('exporting');
+  btn.disabled = true;
+  btn.innerHTML = '<svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span class="btn-label">Exporting…</span>';
+
+  // Diagrams bake in the current theme; force light so exported PNGs match the light doc.
+  const root = document.documentElement;
+  const prevTheme = root.dataset.theme;
+  const forceLight = prevTheme === 'dark' &&
+    !!document.querySelector('.mermaid-pending, .mermaid-wrap[data-diagram]');
+  // Re-render the already-rendered diagrams in light FIRST (while pending ones are still
+  // .mermaid-pending, so they aren't selected here) — then render the pending ones once
+  // below. This avoids double-rendering the pending diagrams.
+  if (forceLight) { root.dataset.theme = 'light'; await refreshMermaidTheme(); }
+  // Mermaid renders lazily (only when scrolled into view), so diagrams below the fold
+  // are still pending at export time. Force-render them (in the now-current theme) so
+  // they export as images — not the "Loading diagram…" placeholder or source fallback.
+  const pendingDiagrams = [...document.querySelectorAll('.mermaid-pending')];
+  if (pendingDiagrams.length) await Promise.all(pendingDiagrams.map(b => _renderOneDiagram(b)));
+
+  try {
+    const base = (getFilename().replace(EXPORT_MD_EXT, '') || 'document');
+    const { skipped } = await window.MdDocx.export({
+      container,
+      filename: base + '.docx',
+      title: document.title || base,
+    });
+    showToast(skipped
+      ? `Exported — ${skipped} item${skipped > 1 ? 's' : ''} couldn't be embedded`
+      : 'Exported ' + base + '.docx');
+  } catch (err) {
+    console.error('DOCX export failed:', err);
+    showToast('Export failed — see console');
+  } finally {
+    if (forceLight) { root.dataset.theme = prevTheme; await refreshMermaidTheme(); }
+    btn.classList.remove('exporting');
+    btn.disabled = false;
+    btn.innerHTML = orig;
+  }
 }
 
 // ── Init ─────────────────────────────────────────────────────────────────────

@@ -10,7 +10,7 @@
   "content_scripts": [
     {
       "matches": ["file:///*"],
-      "js": ["parser.js", "diagram-math.js", "lightbox.js", "editor.js", "content.js"],
+      "js": ["parser.js", "diagram-math.js", "lightbox.js", "editor.js", "docx-export.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_end",
       "all_frames": false
