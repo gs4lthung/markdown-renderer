@@ -35,6 +35,7 @@ function getFilename() {
 let rawContent = '';
 let currentMode = 'view'; // 'view' | 'edit' | 'split'
 let previewTimer = null;
+let viewerSettings = normalizeSettings({}); // replaced by stored settings in init()
 
 function applyTheme(theme) {
   const root = document.documentElement;
@@ -50,6 +51,7 @@ function render(src) {
   const html  = parseMarkdown(src);
 
   document.title = title;
+  document.documentElement.lang = docLanguage(src);
   document.head.innerHTML = `
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -61,16 +63,17 @@ function render(src) {
         <div class="bar-left">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
           <span id="md-fname">${esc(getFilename())}</span>
+          <span id="md-readtime" class="readtime"></span>
         </div>
         <div class="bar-center">
           <div class="mode-sw">
-            <button class="mode-btn active" data-mode="view">
+            <button class="mode-btn active" data-mode="view" aria-pressed="true">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> View
             </button>
-            <button class="mode-btn" data-mode="edit">
+            <button class="mode-btn" data-mode="edit" aria-pressed="false">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg> Edit
             </button>
-            <button class="mode-btn" data-mode="split">
+            <button class="mode-btn" data-mode="split" aria-pressed="false">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg> Split
             </button>
           </div>
@@ -97,7 +100,7 @@ function render(src) {
         </div>
       </header>
 
-      <div id="search-container" class="search-hidden">
+      <div id="search-container" class="search-hidden" role="search" aria-label="Search in document">
         <div class="search-bar">
           <div class="search-input-wrapper">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
@@ -141,7 +144,7 @@ function render(src) {
       </div>
     </div>
     <svg id="md-heading-connector" aria-hidden="true"><path/></svg>
-    <div id="md-toast"></div>`;
+    <div id="md-toast" role="status" aria-live="polite" aria-atomic="true"></div>`;
 
   // ── TOC ──────────────────────────────────────────────────────────────────
   const tocWrap = document.getElementById('md-toc-wrap');
@@ -160,6 +163,7 @@ function render(src) {
 
   // ── Copy buttons, diagrams, math, images, anchors, tasks ─────────────────
   decoratePreview(document.getElementById('md-content'));
+  updateReadingTime(src);
   setupFindReplace();
 
   // ── Mode switcher ────────────────────────────────────────────────────────
@@ -203,9 +207,10 @@ function render(src) {
 
 
   document.getElementById('btn-theme').addEventListener('click', () => {
-    const isDark = document.documentElement.dataset.theme === 'dark';
-    applyTheme(isDark ? 'light' : 'dark');
-    try { chrome.storage.local.set({ theme: isDark ? 'light' : 'dark' }); } catch {}
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    viewerSettings = { ...viewerSettings, theme: next }; // so onChanged sees no change
+    applyTheme(next);
+    saveSetting('theme', next);
     refreshMermaidTheme();
   });
 
@@ -301,11 +306,54 @@ function render(src) {
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+}
 
-  // ── Load saved theme ──────────────────────────────────────────────────────
+// Screen readers need the document language: front matter `lang:` /
+// `language:` if given, else the browser's language.
+function docLanguage(src) {
+  const { fields } = extractFrontMatter(src.replace(/\r\n|\r/g, '\n'));
+  const f = fields && fields.find(x => /^(lang|language)$/i.test(x.key));
+  const v = f && f.value.replace(/^["']|["']$/g, '');
+  if (v && /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(v)) return v;
+  return navigator.language || 'en';
+}
+
+// ── Settings ─────────────────────────────────────────────────────────────────
+
+// Theme, font size and content width (no re-render needed).
+function applyAppearance(s) {
+  applyTheme(s.theme);
+  const root = document.documentElement;
+  root.style.setProperty('--md-font-size', s.fontSize + 'px');
+  root.style.setProperty('--md-max-width', CONTENT_WIDTHS[s.contentWidth]);
+  // The toolbar badges advertise enabled features; hide them when off.
+  const mBadge = document.querySelector('.nav-badge:not(.nav-badge-latex)');
+  const lBadge = document.querySelector('.nav-badge-latex');
+  if (mBadge) mBadge.hidden = !s.mermaid;
+  if (lBadge) lBadge.hidden = !s.math;
+}
+
+// Settings changed in the popup (or another tab): apply live.
+function watchSettings() {
   try {
-    chrome.storage.local.get('theme', data => applyTheme(data.theme || 'auto'));
-  } catch { applyTheme('auto'); }
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      const keys = Object.keys(changes).filter(k => k in SETTINGS_DEFAULTS);
+      if (!keys.length) return;
+      const prev = viewerSettings;
+      const patch = {};
+      keys.forEach(k => { patch[k] = changes[k].newValue; });
+      viewerSettings = normalizeSettings({ ...prev, ...patch });
+      applyAppearance(viewerSettings);
+      if (prev.theme !== viewerSettings.theme) refreshMermaidTheme();
+      if (prev.mermaid !== viewerSettings.mermaid || prev.math !== viewerSettings.math) {
+        const content = document.getElementById('md-content');
+        const scroll = content ? content.scrollTop : 0;
+        renderPreview(currentText());
+        if (content) content.scrollTop = scroll;
+      }
+    });
+  } catch {}
 }
 
 // ── Static output (DOCX export, print) ───────────────────────────────────────
@@ -407,9 +455,19 @@ function init() {
   const startHash = decodeURIComponent(location.hash.slice(1));
   if (startHash) history.replaceState(null, '', location.pathname + location.search);
 
-  render(src);
-  initDocState(src);
+  // Settings first, so the page never flashes the wrong theme or size.
+  loadSettings().then(s => {
+    viewerSettings = s;
+    applyAppearance(s);
+    render(src);
+    applyAppearance(s); // toolbar exists now (badges)
+    initDocState(src);
+    watchSettings();
+    scrollToStartHash(startHash);
+  });
+}
 
+function scrollToStartHash(startHash) {
   if (startHash) {
     requestAnimationFrame(() => {
       const el = document.getElementById(startHash);

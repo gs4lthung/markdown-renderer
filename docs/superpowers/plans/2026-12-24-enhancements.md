@@ -1,7 +1,7 @@
 # Enhancement Roadmap
 
 **Date:** 2026-12-24
-**Status:** Phases 1–2 shipped (980deeb, 4030190). Phase 3 implemented and verified end-to-end in Chromium. Phases 4–5 not started.
+**Status:** Phases 1–3 shipped (980deeb, 4030190, 4f8d906). Phase 4 implemented and verified in Chromium (incl. axe-core audit). Phase 5 not started.
 
 Findings from a review of the codebase after the DOCX-export merge, verified
 by running the parser against probe inputs.
@@ -99,6 +99,25 @@ Phase 3 notes:
 16. Accessibility: focus trapping in lightboxes, `aria-live` toast, full
     keyboard reachability of toolbar.
 17. Reading-time estimate beside the word count.
+
+Phase 4 notes:
+- `settings.js` is shared by the popup and the page: theme, text size
+  (13–22 px), page width (narrow/normal/wide/full), Mermaid / math / live
+  reload switches. Loaded before first render (no theme flash); changes
+  apply live to open tabs. Mermaid off shows diagram source as a code
+  block; math off shows the raw `$…$`. The popup follows the theme setting
+  and only shows the file-access hint when access is actually off.
+- Accessibility (axe-core: 0 violations on viewer light/dark and popup
+  light/dark): document `lang` (front matter `lang:` or browser language),
+  `role="search"` landmark, live-region toast, `aria-pressed` mode buttons,
+  lightboxes are modal dialogs with focus trap + focus restore, diagrams
+  and images open from the keyboard (Enter/Space), `+`/`-`/`0` zoom keys,
+  visible focus rings, reduced-motion support. Contrast fixes: dark muted
+  text (#8b949e), dark active mode button (#1f6feb), toolbar badges.
+- Reading time next to the filename and in the editor word count.
+- Fixed while here: split-mode and narrow-window padding rules never
+  applied (`#md-content .md-body` selector, but `#md-content` *is*
+  `.md-body`).
 
 ## Phase 5 — Bigger bets (optional)
 

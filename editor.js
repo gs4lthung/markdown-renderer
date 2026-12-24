@@ -238,13 +238,34 @@ function markImageBroken(img) {
 // Wires up everything a freshly rendered preview needs. Used by the initial
 // render, flushPreview (editing) and live reload.
 function decoratePreview(container) {
+  if (viewerSettings.mermaid) renderMermaidBlocks(container);
+  else showDiagramSources(container);
   attachCopyButtons(container);
-  renderMermaidBlocks(container);
-  renderMathBlocks(container);
+  if (viewerSettings.math) renderMathBlocks(container);
   attachImageErrorHandlers(container);
   attachImageDownloadButtons(container);
   attachHeadingAnchors(container);
   attachTaskToggles(container);
+  makeZoomablesFocusable(container);
+}
+
+// Mermaid turned off in settings: show each diagram's source as a code block
+// instead of a "Loading diagram…" placeholder.
+function showDiagramSources(container) {
+  container.querySelectorAll('.mermaid-pending').forEach(el => {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = sanitizeHtml(codeBlockHtml('mermaid', el.dataset.diagram || ''));
+    el.replaceWith(tpl.content);
+  });
+}
+
+// "4 min read" next to the filename, from the current Markdown source.
+function updateReadingTime(src) {
+  const el = document.getElementById('md-readtime');
+  if (!el) return;
+  const { words, minutes } = wordStats(src);
+  el.textContent = words ? `${minutes} min read` : '';
+  el.title = words ? `${words.toLocaleString()} words` : '';
 }
 
 function renderPreview(src) {
@@ -252,6 +273,7 @@ function renderPreview(src) {
   if (!preview) return;
   preview.innerHTML = parseMarkdown(src);
   decoratePreview(preview);
+  updateReadingTime(src);
   scheduleHeadingConnectorUpdate();
 }
 
@@ -416,9 +438,8 @@ function updateWordCount() {
   const ta = document.getElementById('md-editor');
   const wc = document.getElementById('md-wc');
   if (!ta || !wc) return;
-  const plain = ta.value.replace(/```[\s\S]*?```/g, '').replace(/`[^`]+`/g, '');
-  const words = plain.trim() ? plain.trim().split(/\s+/).length : 0;
-  wc.textContent = `${words.toLocaleString()} words · ${ta.value.length.toLocaleString()} chars`;
+  const { words, minutes } = wordStats(ta.value);
+  wc.textContent = `${words.toLocaleString()} words · ${minutes} min · ${ta.value.length.toLocaleString()} chars`;
 }
 
 // ── Save / Download ──────────────────────────────────────────────────────────
@@ -863,9 +884,10 @@ function setMode(mode) {
   }
 
   // Update mode button states
-  document.querySelectorAll('.mode-btn').forEach(b =>
-    b.classList.toggle('active', b.dataset.mode === mode)
-  );
+  document.querySelectorAll('.mode-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.mode === mode);
+    b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  });
 
   layout.dataset.mode = mode;
 

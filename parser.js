@@ -316,7 +316,7 @@ function parseInline(text) {
 
   // Images before links
   text = text.replace(/!\[([^\]]*)\]\(((?:[^()\s"]|\([^()\s"]*\))+)(?:\s+"([^"]*)")?\)/g, (_, alt, src, title) => shield(
-    `<div class="img-wrap"><img src="${esc(src)}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''} loading="lazy"><button class="img-download-btn" title="Download image" data-src="${esc(src)}" data-alt="${esc(alt)}"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>${title ? `<div class="img-caption">${esc(title)}</div>` : ''}</div>`
+    `<div class="img-wrap"><img src="${esc(src)}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''} loading="lazy"><button class="img-download-btn" title="Download image" aria-label="Download image" data-src="${esc(src)}" data-alt="${esc(alt)}"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></button>${title ? `<div class="img-caption">${esc(title)}</div>` : ''}</div>`
   ));
 
   // Links
@@ -735,6 +735,17 @@ function renderFootnotes(html, labels, defs) {
   return `${html}\n<div class="footnotes"><hr><ol>${items}</ol></div>`;
 }
 
+// ── Code Block Markup ────────────────────────────────────────────────────────
+// Also used to show a diagram's source when Mermaid rendering is turned off.
+function codeBlockHtml(lang, code) {
+  const hlit = highlight(esc(code), lang);
+  const badge = lang ? `<span class="cb-lang">${esc(lang)}</span>` : '';
+  return `<div class="cb-wrap">
+  <div class="cb-bar">${badge}<button class="cb-copy">Copy</button></div>
+  <pre><code class="language-${esc(lang)}">${hlit}</code></pre>
+</div>`;
+}
+
 // ── Markdown Entry Point ─────────────────────────────────────────────────────
 
 function parseMarkdown(src) {
@@ -809,13 +820,7 @@ function parseMarkdown(src) {
       return `<div class="mermaid-pending" data-diagram="${esc(code)}"><span class="diagram-loading">Loading diagram…</span></div>`;
     }
 
-    const escaped = esc(code);
-    const hlit = highlight(escaped, lang);
-    const badge = lang ? `<span class="cb-lang">${esc(lang)}</span>` : '';
-    return `<div class="cb-wrap">
-  <div class="cb-bar">${badge}<button class="cb-copy">Copy</button></div>
-  <pre><code class="language-${esc(lang)}">${hlit}</code></pre>
-</div>`;
+    return codeBlockHtml(lang, code);
   });
 
   // 6. Restore display math blocks
@@ -997,6 +1002,23 @@ function toggleTaskInSource(src, index) {
   return null;
 }
 
+// ── Reading Stats ────────────────────────────────────────────────────────────
+// Word count and reading time for prose: front matter, code blocks, inline
+// code, URLs, HTML tags and Markdown punctuation don't count as words.
+const WORDS_PER_MINUTE = 230;
+
+function wordStats(src) {
+  const text = extractFrontMatter(String(src).replace(/\r\n|\r/g, '\n')).rest
+    .replace(/^(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n\1[ \t]*$/gm, ' ')
+    .replace(/`[^`\n]*`/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/[#>*_~=|`\[\]()-]+/g, ' ');
+  const words = (text.match(/[\p{L}\p{N}][\p{L}\p{N}'’.]*/gu) || []).length;
+  return { words, minutes: words ? Math.max(1, Math.round(words / WORDS_PER_MINUTE)) : 0 };
+}
+
 // ── Doc Title ────────────────────────────────────────────────────────────────
 
 // `fallback` is the caller-supplied title to use when the doc has no H1 (e.g.
@@ -1017,6 +1039,6 @@ if (typeof module !== 'undefined' && module.exports) {
     esc, slugify, highlight, parseEmojis, parseMath,
     parseInline, parseList, parseTable, parseBlocks,
     parseMarkdown, getDocTitle, sanitizeHtml, isSafeUrl,
-    extractFrontMatter, extractFootnotes, toggleTaskInSource,
+    extractFrontMatter, extractFootnotes, toggleTaskInSource, codeBlockHtml, wordStats,
   };
 }

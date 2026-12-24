@@ -3,10 +3,71 @@
 // parser.js or diagram-math.js, so load order relative to them doesn't matter.
 'use strict';
 
+// ── Shared dialog / keyboard helpers ─────────────────────────────────────────
+
+function makeDialog(el, label) {
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', label);
+}
+
+// Keeps Tab / Shift+Tab cycling through the dialog's buttons.
+function trapTab(e, container) {
+  if (e.key !== 'Tab' || !container) return;
+  const items = [...container.querySelectorAll('button:not([disabled])')]
+    .filter(b => b.offsetParent !== null);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const inside = container.contains(document.activeElement);
+  if (e.shiftKey && (!inside || document.activeElement === first)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (!inside || document.activeElement === last)) { e.preventDefault(); first.focus(); }
+}
+
+// +, -, 0 zoom keys. Returns true when the key was handled.
+function zoomKey(e, zoomIn, zoomOut, reset) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.key === '+' || e.key === '=') zoomIn();
+  else if (e.key === '-' || e.key === '_') zoomOut();
+  else if (e.key === '0') reset();
+  else return false;
+  e.preventDefault();
+  return true;
+}
+
+// Diagrams and images open their viewer on click; make them reachable and
+// openable from the keyboard too (Enter / Space).
+function makeZoomablesFocusable(container) {
+  // A diagram contains visible text (node labels), so it's exposed as a
+  // figure rather than a button: a button's name would have to include all
+  // of that text.
+  container.querySelectorAll('.mermaid-pending, .mermaid-wrap').forEach(el => {
+    el.tabIndex = 0;
+    el.setAttribute('role', 'figure');
+    el.setAttribute('aria-label', 'Diagram (press Enter to enlarge)');
+    el.dataset.zoomable = '1';
+  });
+  container.querySelectorAll('img:not(.img-broken)').forEach(img => {
+    img.tabIndex = 0;
+    img.dataset.zoomable = '1';
+    if (!img.getAttribute('role')) img.setAttribute('role', 'button');
+    if (!img.getAttribute('aria-label')) img.setAttribute('aria-label', `Open image viewer${img.alt ? ': ' + img.alt : ''}`);
+  });
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (!t || !t.dataset || t.dataset.zoomable !== '1') return;
+  e.preventDefault();
+  t.click();
+});
+
 // ── Diagram Lightbox ─────────────────────────────────────────────────────────
 
 (function initDiagramLightbox() {
   let lightbox = null;
+  let returnFocus = null;
   let zoom = 1;
   let svgClone = null;
 
@@ -82,21 +143,27 @@
     const btnOut = document.createElement('button');
     btnOut.textContent = '−';
     btnOut.title = 'Zoom out';
+    btnOut.setAttribute('aria-label', 'Zoom out');
     btnOut.addEventListener('click', e => { e.stopPropagation(); zoom = Math.max(0.25, zoom - 0.25); applyTransform(); });
 
     const btnReset = document.createElement('button');
     btnReset.textContent = '1×';
     btnReset.title = 'Reset view';
+    btnReset.setAttribute('aria-label', 'Reset view');
     btnReset.addEventListener('click', e => { e.stopPropagation(); resetView(); });
 
     const btnIn = document.createElement('button');
     btnIn.textContent = '+';
     btnIn.title = 'Zoom in';
+    btnIn.setAttribute('aria-label', 'Zoom in');
     btnIn.addEventListener('click', e => { e.stopPropagation(); zoom = Math.min(4, zoom + 0.25); applyTransform(); });
 
     controls.append(btnOut, btnReset, btnIn);
     lightbox.append(controls, svgClone);
+    makeDialog(lightbox, 'Diagram viewer');
+    returnFocus = document.activeElement;
     document.body.appendChild(lightbox);
+    btnReset.focus({ preventScroll: true });
 
     // Drag-to-pan
     svgClone.addEventListener('pointerdown', onPanStart);
@@ -114,6 +181,8 @@
     lightbox.remove();
     lightbox = null;
     svgClone = null;
+    if (returnFocus && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+    returnFocus = null;
     isPanning = false;
     zoom = 1;
     panX = 0;
@@ -121,7 +190,14 @@
     document.removeEventListener('keydown', onKey);
   }
 
-  function onKey(e) { if (e.key === 'Escape') closeLightbox(); }
+  function onKey(e) {
+    if (e.key === 'Escape') { closeLightbox(); return; }
+    trapTab(e, lightbox);
+    zoomKey(e,
+      () => { zoom = Math.min(4, zoom + 0.25); applyTransform(); },
+      () => { zoom = Math.max(0.25, zoom - 0.25); applyTransform(); },
+      resetView);
+  }
 
   function onWheel(e) {
     e.preventDefault();
@@ -152,6 +228,7 @@
 
 (function initImageLightbox() {
   let lightbox = null;
+  let returnFocus = null;
   let lightboxImg = null;
   let currentIndex = 0;
   let images = [];
@@ -291,7 +368,11 @@
     controls.append(btnOut, btnReset, btnIn);
 
     lightbox.append(navPrev, navNext, lightboxImg, counter, controls);
+    makeDialog(lightbox, 'Image viewer');
+    counter.setAttribute('aria-live', 'polite');
+    returnFocus = document.activeElement;
     document.body.appendChild(lightbox);
+    btnReset.focus({ preventScroll: true });
 
     // Drag-to-pan
     lightboxImg.addEventListener('pointerdown', onPanStart);
@@ -327,6 +408,8 @@
         panY = 0;
         isPanning = false;
         document.removeEventListener('keydown', onKey);
+        if (returnFocus && returnFocus.isConnected) returnFocus.focus({ preventScroll: true });
+        returnFocus = null;
       }
     }, 200); // Match CSS transition
   }
@@ -346,6 +429,11 @@
   }
 
   function onKey(e) {
+    trapTab(e, lightbox);
+    if (zoomKey(e,
+      () => { zoom = Math.min(3, zoom + 0.25); applyTransform(); },
+      () => { zoom = Math.max(0.5, zoom - 0.25); applyTransform(); },
+      resetView)) return;
     if (e.key === 'Escape') {
       closeLightbox();
     } else if (e.key === 'ArrowLeft') {
@@ -400,7 +488,6 @@
 
     if (index !== -1) {
       e.preventDefault();
-      console.log('Opening lightbox with image', index + 1, 'of', allImages.length);
       openLightbox(img, allImages, index);
     }
   });

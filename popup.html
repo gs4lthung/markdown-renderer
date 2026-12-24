@@ -15,26 +15,80 @@
       <line x1="16" y1="17" x2="8" y2="17"/>
       <polyline points="10 9 9 9 8 9"/>
     </svg>
-    <span>Markdown Viewer</span>
+    <h1>Markdown Viewer</h1>
   </header>
 
+  <main>
+
   <div class="status-section">
-    <div id="status-indicator" class="status-row">
-      <span class="status-dot" id="status-dot"></span>
+    <div id="status-indicator" class="status-row" role="status">
+      <span class="status-dot" id="status-dot" aria-hidden="true"></span>
       <span id="status-text">Checking page…</span>
     </div>
   </div>
 
-  <section class="section">
+  <section class="section" id="file-access" hidden>
     <div class="section-title">Local files</div>
-    <p class="hint">To open <code>.md</code> files from your computer, turn on <strong>Allow access to file URLs</strong> in <a href="#" id="ext-settings">extension settings</a>.</p>
+    <p class="hint warn">To open <code>.md</code> files from your computer, turn on <strong>Allow access to file URLs</strong> in <a href="#" id="ext-settings">extension settings</a>.</p>
   </section>
 
+  <section class="section" aria-labelledby="t-appearance">
+    <div class="section-title" id="t-appearance">Appearance</div>
+
+    <div class="field">
+      <span class="field-label" id="l-theme">Theme</span>
+      <div class="segmented" role="radiogroup" aria-labelledby="l-theme" data-setting="theme">
+        <button role="radio" data-value="auto">Auto</button>
+        <button role="radio" data-value="light">Light</button>
+        <button role="radio" data-value="dark">Dark</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="font-size">Text size</label>
+      <div class="slider-row">
+        <span class="slider-label" aria-hidden="true">A</span>
+        <input type="range" id="font-size" step="1">
+        <span class="slider-label big" aria-hidden="true">A</span>
+        <output id="font-size-val" for="font-size" class="slider-value"></output>
+      </div>
+    </div>
+
+    <div class="field">
+      <span class="field-label" id="l-width">Page width</span>
+      <div class="segmented" role="radiogroup" aria-labelledby="l-width" data-setting="contentWidth">
+        <button role="radio" data-value="narrow">Narrow</button>
+        <button role="radio" data-value="normal">Normal</button>
+        <button role="radio" data-value="wide">Wide</button>
+        <button role="radio" data-value="full">Full</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="t-features">
+    <div class="section-title" id="t-features">Features</div>
+    <label class="toggle-row">
+      <span><span class="toggle-name">Mermaid diagrams</span><span class="toggle-hint">Off shows diagram source</span></span>
+      <input type="checkbox" class="switch" data-setting="mermaid">
+    </label>
+    <label class="toggle-row">
+      <span><span class="toggle-name">LaTeX math</span><span class="toggle-hint">Off shows the raw $…$ source</span></span>
+      <input type="checkbox" class="switch" data-setting="math">
+    </label>
+    <label class="toggle-row">
+      <span><span class="toggle-name">Live reload</span><span class="toggle-hint">Re-render when the file changes on disk</span></span>
+      <input type="checkbox" class="switch" data-setting="liveReload">
+    </label>
+  </section>
+
+  </main>
+
   <footer class="popup-footer">
-    <span>v1.0.2</span>
-    <a href="https://github.com" target="_blank" rel="noopener noreferrer" id="gh-link">GitHub</a>
+    <span id="version"></span>
+    <a href="https://github.com/gs4lthung/markdown-renderer" target="_blank" rel="noopener noreferrer" id="gh-link">GitHub</a>
   </footer>
 
+  <script src="settings.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

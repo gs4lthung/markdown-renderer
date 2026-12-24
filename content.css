@@ -44,7 +44,7 @@
   --bg-code:    #21262d;
   --border:     #444c56;
   --text:       #e6edf3;
-  --text-muted: #7d8590;
+  --text-muted: #8b949e;
   --link:       #58a6ff;
   --link-hover: #79c0ff;
   --heading:    #e6edf3;
@@ -84,7 +84,7 @@
     --bg-code:    #21262d;
     --border:     #444c56;
     --text:       #e6edf3;
-    --text-muted: #7d8590;
+    --text-muted: #8b949e;
     --link:       #58a6ff;
     --link-hover: #79c0ff;
     --heading:    #e6edf3;
@@ -208,14 +208,15 @@ html, body { height: 100%; overflow: hidden; }
   user-select: none;
 }
 .nav-badge svg { stroke: #7c3aed; flex-shrink: 0; }
+.nav-badge[hidden] { display: none; }
 
 /* LaTeX support badge — distinct accent so it reads as a separate feature */
 .nav-badge.nav-badge-latex {
-  color: #16a34a;
+  color: #166534; /* green-800: AA contrast on the tinted badge */
   background: rgba(22, 163, 74, 0.1);
   border-color: rgba(22, 163, 74, 0.25);
 }
-.nav-badge.nav-badge-latex svg { stroke: #16a34a; }
+.nav-badge.nav-badge-latex svg { stroke: #166534; }
 
 #md-layout {
   display: flex;
@@ -518,13 +519,14 @@ html, body { height: 100%; overflow: hidden; }
 }
 
 .md-body {
-  max-width: 900px;
+  max-width: var(--md-max-width, 900px);
   margin: 0 auto;
   padding: 60px 48px 36px;
+  font-size: var(--md-font-size, 16px);
 }
 
 /* In split mode, content fills its flex column without max-width centering */
-#md-layout[data-mode="split"] #md-content .md-body {
+#md-layout[data-mode="split"] #md-content.md-body {
   max-width: none;
   margin: 0;
   padding: 24px 28px;
@@ -1031,11 +1033,11 @@ html, body { height: 100%; overflow: hidden; }
 @media (max-width: 900px) {
   #md-toc-wrap { width: 44px; }
   #md-toc-wrap #md-toc { opacity: 0; pointer-events: none; }
-  #md-content .md-body { padding: 24px 20px; }
+  #md-content.md-body { padding: 24px 20px; }
 }
 
 @media (max-width: 600px) {
-  #md-content .md-body { padding: 16px 12px; }
+  #md-content.md-body { padding: 16px 12px; }
   #md-bar     { padding: 6px 12px; }
   #md-fname   { max-width: 140px; font-size: 13px; }
   .bar-right button { padding: 4px 8px; font-size: 11px; }
@@ -1587,7 +1589,7 @@ html, body { height: 100%; overflow: hidden; }
     overflow: visible !important;
     padding: 0 !important;
   }
-  #md-content .md-body, .md-body { max-width: none !important; margin: 0 !important; }
+  .md-body { max-width: none !important; margin: 0 !important; }
   .md-body pre, .md-body pre code { white-space: pre-wrap !important; word-break: break-word; overflow: visible !important; }
   .md-body .tbl-wrap { overflow: visible !important; }
   .md-body pre, .md-body .cb-wrap, .md-body .mermaid-wrap, .md-body img, .md-body tr,
@@ -1596,4 +1598,56 @@ html, body { height: 100%; overflow: hidden; }
   .md-body .md-frontmatter { display: none; }
   .md-body a { color: inherit; text-decoration: underline; }
   .search-highlight, .search-highlight-current { background: none !important; color: inherit !important; }
+}
+
+/* ── Reading time (next to the filename) ────────────────────────────────────── */
+.readtime {
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.readtime:empty { display: none; }
+
+/* ── Keyboard focus ─────────────────────────────────────────────────────────── */
+#md-root button:focus-visible,
+#md-root a:focus-visible,
+#md-root summary:focus-visible,
+#md-root input[type="checkbox"]:focus-visible,
+#md-diagram-lightbox button:focus-visible,
+#md-image-lightbox button:focus-visible,
+#md-banner button:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+.md-body [data-zoomable]:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+/* ── Reduced motion ─────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── Contrast: dark-theme accent buttons (white on #58a6ff fails AA) ────────── */
+[data-theme="dark"] .mode-btn.active { background: #1f6feb; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .mode-btn.active { background: #1f6feb; }
+}
+[data-theme="dark"] .nav-badge { color: #a78bfa; }
+[data-theme="dark"] .nav-badge svg { stroke: #a78bfa; }
+[data-theme="dark"] .nav-badge.nav-badge-latex { color: #3fb950; }
+[data-theme="dark"] .nav-badge.nav-badge-latex svg { stroke: #3fb950; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .nav-badge { color: #a78bfa; }
+  :root:not([data-theme="light"]) .nav-badge svg { stroke: #a78bfa; }
+  :root:not([data-theme="light"]) .nav-badge.nav-badge-latex { color: #3fb950; }
+  :root:not([data-theme="light"]) .nav-badge.nav-badge-latex svg { stroke: #3fb950; }
 }
