@@ -401,7 +401,7 @@ function parseList(lines, start) {
       const cbMatch = content.match(/^\[([ xX])\]\s+([\s\S]+)/);
       if (cbMatch) {
         const checked = cbMatch[1].toLowerCase() === 'x' ? ' checked' : '';
-        items.push(`<li class="task-item"><label><input type="checkbox" disabled${checked}> ${parseInline(cbMatch[2])}</label>${nested}</li>`);
+        items.push(`<li class="task-item"><label><input type="checkbox" class="task-cb" disabled${checked}> ${parseInline(cbMatch[2])}</label>${nested}</li>`);
       } else {
         items.push(`<li>${parseInline(content)}${nested}</li>`);
       }
@@ -961,6 +961,42 @@ function sanitizeHtml(html) {
   });
 }
 
+// ── Task Toggling ────────────────────────────────────────────────────────────
+// Flips the `index`-th task checkbox (`- [ ]` ↔ `- [x]`) in the Markdown
+// source, counting task items in the same document order the parser renders
+// them (so it lines up with the n-th input.task-cb in the preview). Skips
+// fenced code blocks and front matter. Returns the new source, or null when
+// there is no such task.
+const TASK_LINE = /^(\s*(?:>\s?)*\s*(?:[-*+]|\d+\.)\s+\[)([ xX])(\]\s)/;
+
+function toggleTaskInSource(src, index) {
+  src = src.replace(/\r\n|\r/g, '\n');
+  const lines = src.split('\n');
+  const fm = extractFrontMatter(src);
+  // Index of the first line after the front matter block (0 when absent).
+  const start = fm.fields ? src.slice(0, src.length - fm.rest.length).split('\n').length - 1 : 0;
+
+  let fence = null;
+  let n = 0;
+  for (let i = start; i < lines.length; i++) {
+    const line = lines[i];
+    const f = line.replace(/^(?:\s*>\s?)*/, '').match(/^\s*(`{3,}|~{3,})/);
+    if (f) {
+      if (!fence) fence = f[1];
+      else if (f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence) continue;
+    const m = line.match(TASK_LINE);
+    if (!m) continue;
+    if (n++ === index) {
+      lines[i] = m[1] + (m[2] === ' ' ? 'x' : ' ') + line.slice(m[1].length + 1);
+      return lines.join('\n');
+    }
+  }
+  return null;
+}
+
 // ── Doc Title ────────────────────────────────────────────────────────────────
 
 // `fallback` is the caller-supplied title to use when the doc has no H1 (e.g.
@@ -981,6 +1017,6 @@ if (typeof module !== 'undefined' && module.exports) {
     esc, slugify, highlight, parseEmojis, parseMath,
     parseInline, parseList, parseTable, parseBlocks,
     parseMarkdown, getDocTitle, sanitizeHtml, isSafeUrl,
-    extractFrontMatter, extractFootnotes,
+    extractFrontMatter, extractFootnotes, toggleTaskInSource,
   };
 }

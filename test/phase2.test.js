@@ -122,3 +122,30 @@ test('a colon in ordinary prose does not create a definition list', () => {
 test('headings with inline code slug from the code text (GitHub-compatible)', () => {
   assert.match(parseMarkdown('## Use `npm test` now'), /<h2 id="use-npm-test-now">/);
 });
+
+// ── Task toggling (Phase 3) ──────────────────────────────────────────────────
+
+const { toggleTaskInSource } = require('../parser.js');
+
+test('toggleTaskInSource flips the n-th task in rendered order', () => {
+  const src = '- [ ] one\n- [x] two\n1. [ ] three\n';
+  assert.equal(toggleTaskInSource(src, 0), '- [x] one\n- [x] two\n1. [ ] three\n');
+  assert.equal(toggleTaskInSource(src, 1), '- [ ] one\n- [ ] two\n1. [ ] three\n');
+  assert.equal(toggleTaskInSource(src, 2), '- [ ] one\n- [x] two\n1. [x] three\n');
+  assert.equal(toggleTaskInSource(src, 3), null);
+});
+
+test('toggleTaskInSource skips fenced code and front matter, handles quotes', () => {
+  const src = '---\ntitle: x\n- [ ] fm\n---\n```\n- [ ] code\n```\n> - [X] quoted\n';
+  assert.equal(toggleTaskInSource(src, 0), '---\ntitle: x\n- [ ] fm\n---\n```\n- [ ] code\n```\n> - [ ] quoted\n');
+  assert.equal(toggleTaskInSource(src, 1), null);
+});
+
+test('task count from toggleTaskInSource matches rendered checkboxes', () => {
+  const src = '- [ ] a\n  - [x] nested\n\n> - [ ] q\n\n~~~\n- [ ] no\n~~~\n\n* [x] b\n';
+  const rendered = (parseMarkdown(src).match(/class="task-cb"/g) || []).length;
+  let n = 0;
+  while (toggleTaskInSource(src, n) !== null) n++;
+  assert.equal(n, rendered);
+  assert.equal(rendered, 4);
+});

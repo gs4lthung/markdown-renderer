@@ -146,8 +146,8 @@ test('parseList builds an ordered list', () => {
 
 test('parseList renders a task-list checkbox item as checked/unchecked', () => {
   const { html } = parseList(['- [x] done', '- [ ] todo'], 0);
-  assert.match(html, /<input type="checkbox" disabled checked> done/);
-  assert.match(html, /<input type="checkbox" disabled> todo/);
+  assert.match(html, /<input type="checkbox" class="task-cb" disabled checked> done/);
+  assert.match(html, /<input type="checkbox" class="task-cb" disabled> todo/);
 });
 
 test('parseList nests a sub-list under its parent item', () => {

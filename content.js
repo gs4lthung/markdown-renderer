@@ -118,6 +118,12 @@ function render(src) {
         </div>
       </div>
 
+      <div id="md-banner" role="status" hidden>
+        <span class="banner-text"></span>
+        <button data-act="restore">Restore</button>
+        <button data-act="discard">Discard</button>
+      </div>
+
       <div id="md-layout" data-mode="view">
         <aside id="md-toc-wrap" hidden>
           <button id="btn-toc" title="Collapse sidebar" aria-label="Toggle sidebar">
@@ -128,6 +134,7 @@ function render(src) {
 
         <div id="md-editor-pane">
           <div id="md-fmt-bar">${buildFmtBarHTML()}</div>
+          ${buildFindBarHTML()}
           <textarea id="md-editor" spellcheck="true" placeholder="Start writing Markdown…"></textarea>
         </div>
 
@@ -151,14 +158,9 @@ function render(src) {
     sessionStorage.setItem(scrollKey, content.scrollTop);
   }, { passive: true });
 
-  // ── Copy buttons, Mermaid diagrams & image errors (initial render) ───────
-  const mdContent = document.getElementById('md-content');
-  attachCopyButtons(mdContent);
-  renderMermaidBlocks(mdContent);
-  renderMathBlocks(mdContent);
-  attachImageErrorHandlers(mdContent);
-  attachImageDownloadButtons(mdContent);
-  attachHeadingAnchors(mdContent);
+  // ── Copy buttons, diagrams, math, images, anchors, tasks ─────────────────
+  decoratePreview(document.getElementById('md-content'));
+  setupFindReplace();
 
   // ── Mode switcher ────────────────────────────────────────────────────────
   document.querySelectorAll('.mode-btn').forEach(btn => {
@@ -172,8 +174,7 @@ function render(src) {
   });
   document.getElementById('btn-save').addEventListener('click', saveFile);
   document.getElementById('btn-dl').addEventListener('click', () => {
-    const ta = document.getElementById('md-editor');
-    downloadFile(ta ? ta.value : rawContent);
+    downloadFile(currentText());
   });
 
   // ── Export to DOCX ────────────────────────────────────────────────────────
@@ -249,12 +250,32 @@ function render(src) {
     }
   });
 
-  // Global keyboard shortcut for search (Ctrl+F / Cmd+F)
+  // Global shortcuts. Ctrl+F searches the preview — or, while editing, opens
+  // the editor's find bar; Ctrl+H is find & replace; Ctrl+S saves from any
+  // mode (e.g. after ticking task checkboxes); Ctrl+P prints.
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    const editing = currentMode === 'edit' ||
+      (currentMode === 'split' && !!document.activeElement &&
+        !!document.activeElement.closest('#md-editor-pane'));
+    if (key === 'f' && !e.shiftKey) {
       e.preventDefault();
-      openSearch();
+      if (editing) openFindReplace(false); else openSearch();
+    } else if (key === 'h' && !e.shiftKey && currentMode !== 'view') {
+      e.preventDefault();
+      openFindReplace(true);
+    } else if (key === 's' && !e.shiftKey && document.activeElement !== document.getElementById('md-editor')) {
+      e.preventDefault(); // the editor's own handler covers Ctrl+S inside it
+      saveFile();
+    } else if (key === 'p' && !e.shiftKey) {
+      e.preventDefault();
+      doPrint();
     }
+  });
+  // Printing from the browser menu: at least show the latest edits.
+  window.addEventListener('beforeprint', () => {
+    if (currentMode === 'edit' || currentMode === 'split') flushPreview();
   });
 
   // Intercept hash-link clicks — Chrome blocks file:// → file://# navigation.
@@ -287,6 +308,49 @@ function render(src) {
   } catch { applyTheme('auto'); }
 }
 
+// ── Static output (DOCX export, print) ───────────────────────────────────────
+
+// Diagrams bake in the current theme and render lazily (only when scrolled
+// into view). For output that leaves the screen, re-render them in the light
+// theme and force-render the pending ones. Returns an async restore function.
+async function prepareStaticOutput() {
+  const root = document.documentElement;
+  const prevTheme = root.dataset.theme;
+  const forceLight = prevTheme === 'dark' &&
+    !!document.querySelector('.mermaid-pending, .mermaid-wrap[data-diagram]');
+  // Re-render the already-rendered diagrams in light FIRST (while pending ones are still
+  // .mermaid-pending, so they aren't selected here) — then render the pending ones once
+  // below. This avoids double-rendering the pending diagrams.
+  if (forceLight) { root.dataset.theme = 'light'; await refreshMermaidTheme(); }
+  const pendingDiagrams = [...document.querySelectorAll('.mermaid-pending')];
+  if (pendingDiagrams.length) await Promise.all(pendingDiagrams.map(b => _renderOneDiagram(b)));
+  return async () => {
+    if (forceLight) { root.dataset.theme = prevTheme; await refreshMermaidTheme(); }
+  };
+}
+
+let _printing = false;
+
+async function doPrint() {
+  if (_printing) return;
+  _printing = true;
+  try {
+    if (currentMode === 'edit' || currentMode === 'split') flushPreview();
+    const restoreTheme = await prepareStaticOutput();
+    // Lazy images below the fold may not have loaded yet.
+    const imgs = [...document.querySelectorAll('#md-content img')];
+    imgs.forEach(img => { img.loading = 'eager'; });
+    await Promise.race([
+      Promise.all(imgs.map(img => img.complete ? null : new Promise(r => { img.onload = img.onerror = r; }))),
+      new Promise(r => setTimeout(r, 3000)),
+    ]);
+    window.print(); // blocks until the print dialog closes
+    await restoreTheme();
+  } finally {
+    _printing = false;
+  }
+}
+
 // ── Export to DOCX ───────────────────────────────────────────────────────────
 
 const EXPORT_MD_EXT = /\.(md|markdown|mdown|mkd|mkdn|mdwn|mdtext)$/i;
@@ -306,20 +370,7 @@ async function doExport() {
   btn.disabled = true;
   btn.innerHTML = '<svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg><span class="btn-label">Exporting…</span>';
 
-  // Diagrams bake in the current theme; force light so exported PNGs match the light doc.
-  const root = document.documentElement;
-  const prevTheme = root.dataset.theme;
-  const forceLight = prevTheme === 'dark' &&
-    !!document.querySelector('.mermaid-pending, .mermaid-wrap[data-diagram]');
-  // Re-render the already-rendered diagrams in light FIRST (while pending ones are still
-  // .mermaid-pending, so they aren't selected here) — then render the pending ones once
-  // below. This avoids double-rendering the pending diagrams.
-  if (forceLight) { root.dataset.theme = 'light'; await refreshMermaidTheme(); }
-  // Mermaid renders lazily (only when scrolled into view), so diagrams below the fold
-  // are still pending at export time. Force-render them (in the now-current theme) so
-  // they export as images — not the "Loading diagram…" placeholder or source fallback.
-  const pendingDiagrams = [...document.querySelectorAll('.mermaid-pending')];
-  if (pendingDiagrams.length) await Promise.all(pendingDiagrams.map(b => _renderOneDiagram(b)));
+  const restoreTheme = await prepareStaticOutput();
 
   try {
     const base = (getFilename().replace(EXPORT_MD_EXT, '') || 'document');
@@ -335,7 +386,7 @@ async function doExport() {
     console.error('DOCX export failed:', err);
     showToast('Export failed — see console');
   } finally {
-    if (forceLight) { root.dataset.theme = prevTheme; await refreshMermaidTheme(); }
+    await restoreTheme();
     btn.classList.remove('exporting');
     btn.disabled = false;
     btn.innerHTML = orig;
@@ -357,6 +408,7 @@ function init() {
   if (startHash) history.replaceState(null, '', location.pathname + location.search);
 
   render(src);
+  initDocState(src);
 
   if (startHash) {
     requestAnimationFrame(() => {

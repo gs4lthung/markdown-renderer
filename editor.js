@@ -216,6 +216,7 @@ function showToast(msg) {
 // ── Live Preview ─────────────────────────────────────────────────────────────
 
 function schedulePreviewUpdate() {
+  onDocumentEdited();
   clearTimeout(previewTimer);
   previewTimer = setTimeout(flushPreview, 220);
 }
@@ -234,19 +235,31 @@ function markImageBroken(img) {
   img.replaceWith(span);
 }
 
+// Wires up everything a freshly rendered preview needs. Used by the initial
+// render, flushPreview (editing) and live reload.
+function decoratePreview(container) {
+  attachCopyButtons(container);
+  renderMermaidBlocks(container);
+  renderMathBlocks(container);
+  attachImageErrorHandlers(container);
+  attachImageDownloadButtons(container);
+  attachHeadingAnchors(container);
+  attachTaskToggles(container);
+}
+
+function renderPreview(src) {
+  const preview = document.getElementById('md-content');
+  if (!preview) return;
+  preview.innerHTML = parseMarkdown(src);
+  decoratePreview(preview);
+  scheduleHeadingConnectorUpdate();
+}
+
 function flushPreview() {
   const ta = document.getElementById('md-editor');
-  const preview = document.getElementById('md-content');
-  if (!ta || !preview) return;
+  if (!ta) return;
   rawContent = ta.value;
-  preview.innerHTML = parseMarkdown(rawContent);
-  attachCopyButtons(preview);
-  renderMermaidBlocks(preview);
-  renderMathBlocks(preview);
-  attachImageErrorHandlers(preview);
-  attachImageDownloadButtons(preview);
-  attachHeadingAnchors(preview);
-  scheduleHeadingConnectorUpdate();
+  renderPreview(rawContent);
 }
 
 // ── Search Functionality ───────────────────────────────────────────────────────
@@ -411,8 +424,8 @@ function updateWordCount() {
 // ── Save / Download ──────────────────────────────────────────────────────────
 
 async function saveFile() {
-  const ta = document.getElementById('md-editor');
-  const content = ta ? ta.value : rawContent;
+  // currentText(), not the textarea: the editor is empty until first opened.
+  const content = currentText();
   if (typeof window.showSaveFilePicker === 'function') {
     try {
       const handle = await window.showSaveFilePicker({
@@ -423,6 +436,7 @@ async function saveFile() {
       await writable.write(content);
       await writable.close();
       showToast('File saved');
+      afterSave();
       return;
     } catch (e) {
       if (e.name === 'AbortError') return;
@@ -942,12 +956,15 @@ function buildFmtBarHTML() {
 
 // ── Scroll Spy ───────────────────────────────────────────────────────────────
 
+let _scrollSpy = null;
+
 function setupScrollSpy() {
   const toc = document.getElementById('md-toc');
   if (!toc) return;
   const headings = [...document.querySelectorAll('#md-content h1,#md-content h2,#md-content h3,#md-content h4')];
   if (!headings.length) return;
-  const obs = new IntersectionObserver(entries => {
+  if (_scrollSpy) _scrollSpy.disconnect(); // re-run after live reload
+  const obs = _scrollSpy = new IntersectionObserver(entries => {
     entries.forEach(e => {
       const link = toc.querySelector(`a[href="#${e.target.id}"]`);
       if (!link) return;

@@ -21,6 +21,7 @@ function ensureBridge() {
   if (_bridgeReady) return _bridgeReady;
   _bridgeReady = new Promise((resolve, reject) => {
     const bridge = document.createElement('script');
+    bridge.charset = 'utf-8';
     bridge.src = chrome.runtime.getURL('bridge.js');
     bridge.onload  = resolve;
     bridge.onerror = () => { _bridgeReady = null; reject(new Error('Failed to load bridge.js')); };
@@ -63,6 +64,10 @@ function ensureMermaid() {
     ensureBridge(),
     new Promise((resolve, reject) => {
       const s = document.createElement('script');
+      // The page is a plain-text file, often decoded as windows-1252; without
+      // an explicit charset the injected script inherits that encoding and
+      // mermaid.min.js's UTF-8 bytes turn into a syntax error.
+      s.charset = 'utf-8';
       s.src = chrome.runtime.getURL('mermaid.min.js');
       s.onload  = resolve;
       s.onerror = () => reject(new Error('Failed to load mermaid.min.js'));
@@ -146,6 +151,7 @@ function ensureKatex() {
     }),
     new Promise((resolve, reject) => {
       const script = document.createElement('script');
+      script.charset = 'utf-8';
       script.src = chrome.runtime.getURL('katex/katex.min.js');
       script.onload = resolve;
       script.onerror = () => reject(new Error('Failed to load katex.min.js'));

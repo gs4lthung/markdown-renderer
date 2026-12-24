@@ -1449,3 +1449,151 @@ html, body { height: 100%; overflow: hidden; }
 .md-body :is(h1, h2, h3, h4, h5, h6):hover .heading-anchor,
 .md-body .heading-anchor:focus-visible { opacity: 1; }
 .md-body .heading-anchor:hover { color: var(--link); background: var(--btn-hover); }
+
+/* ── Unsaved-changes dot on the filename ────────────────────────────────────── */
+#md-fname.dirty::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 7px;
+  vertical-align: middle;
+  border-radius: 50%;
+  background: var(--link);
+}
+
+/* ── Draft-restore banner ───────────────────────────────────────────────────── */
+#md-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--mark-bg);
+  border-bottom: 1px solid var(--border);
+}
+#md-banner[hidden] { display: none; }
+#md-banner .banner-text { flex: 1; color: var(--mark-text); }
+#md-banner button {
+  padding: 4px 12px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+#md-banner button:hover { background: var(--btn-hover); }
+
+/* ── Clickable task checkboxes ──────────────────────────────────────────────── */
+.md-body .task-item input.task-cb:not([disabled]) { cursor: pointer; }
+.md-body .task-item label:has(input.task-cb:not([disabled])) { cursor: pointer; }
+
+/* ── Editor find & replace bar ──────────────────────────────────────────────── */
+#md-find-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--bar-border);
+  font-size: 13px;
+}
+#md-find-bar[hidden] { display: none; }
+#md-find-bar .fr-row { display: flex; align-items: center; gap: 4px; }
+#md-find-bar input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--btn-border);
+  border-radius: 6px;
+  outline: none;
+}
+#md-find-bar input:focus { border-color: var(--link); }
+#md-find-bar input.fr-invalid { border-color: var(--alert-caution); }
+#md-find-bar button {
+  min-width: 28px;
+  padding: 3px 8px;
+  font: inherit;
+  color: var(--text);
+  background: var(--btn-bg);
+  border: 1px solid var(--btn-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+#md-find-bar button:hover { background: var(--btn-hover); }
+#md-find-bar .fr-opt { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+#md-find-bar .fr-opt.active { color: var(--link); border-color: var(--link); }
+#md-find-bar .fr-count { min-width: 72px; text-align: center; color: var(--text-muted); font-size: 12px; }
+
+/* ── Print ──────────────────────────────────────────────────────────────────── */
+@page { margin: 16mm; }
+@media print {
+  /* Always print light, whatever the screen theme. */
+  :root {
+    --alert-note: #0969da !important;
+    --alert-tip: #1a7f37 !important;
+    --alert-important: #8250df !important;
+    --alert-warning: #9a6700 !important;
+    --alert-caution: #cf222e !important;
+    --bg: #ffffff !important;
+    --bg-alt: #f6f8fa !important;
+    --bg-code: #f0f2f4 !important;
+    --border: #d1d9e0 !important;
+    --text: #1f2328 !important;
+    --text-muted: #656d76 !important;
+    --link: #0969da !important;
+    --link-hover: #0550ae !important;
+    --heading: #1f2328 !important;
+    --bar-bg: #f6f8fa !important;
+    --bar-border: #d1d9e0 !important;
+    --btn-bg: #f0f2f4 !important;
+    --btn-hover: #e1e4e8 !important;
+    --btn-border: #d1d9e0 !important;
+    --toc-bg: #f6f8fa !important;
+    --toc-active: #0969da !important;
+    --pre-bg: #f6f8fa !important;
+    --pre-border: #d1d9e0 !important;
+    --blockquote: #8c959f !important;
+    --table-head: #f6f8fa !important;
+    --table-alt: #f6f8fa !important;
+    --mark-bg: #fff3b0 !important;
+    --mark-text: #1f2328 !important;
+    --hr-color: #d1d9e0 !important;
+    --sh-kw: #cf222e !important;
+    --sh-str: #0a3069 !important;
+    --sh-cmt: #6e7781 !important;
+    --sh-num: #0550ae !important;
+    --sh-fn: #8250df !important;
+    --sh-tag: #116329 !important;
+    --sh-attr: #953800 !important;
+    --sh-prop: #8250df !important;
+    --sh-key: #0550ae !important;
+  }
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  #md-root, #md-layout { display: block !important; height: auto !important; overflow: visible !important; }
+  #md-bar, #search-container, #md-banner, #md-toc-wrap, #md-editor-pane, #md-toast,
+  #md-heading-connector, #md-image-lightbox, #md-diagram-lightbox,
+  .heading-anchor, .cb-copy, .img-download-btn, .fn-back { display: none !important; }
+  /* The preview prints even when the editor was showing. */
+  #md-layout[data-mode] #md-content {
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  #md-content .md-body, .md-body { max-width: none !important; margin: 0 !important; }
+  .md-body pre, .md-body pre code { white-space: pre-wrap !important; word-break: break-word; overflow: visible !important; }
+  .md-body .tbl-wrap { overflow: visible !important; }
+  .md-body pre, .md-body .cb-wrap, .md-body .mermaid-wrap, .md-body img, .md-body tr,
+  .md-body blockquote, .md-body .md-alert, .md-body .math-block { break-inside: avoid; }
+  .md-body h1, .md-body h2, .md-body h3, .md-body h4, .md-body h5, .md-body h6 { break-after: avoid; }
+  .md-body .md-frontmatter { display: none; }
+  .md-body a { color: inherit; text-decoration: underline; }
+  .search-highlight, .search-highlight-current { background: none !important; color: inherit !important; }
+}

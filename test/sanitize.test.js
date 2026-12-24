@@ -118,7 +118,7 @@ test('parser markup survives sanitizing: code, mermaid, math, tasks, tables', ()
   assert.match(html, /a &lt; b/);
   assert.match(html, /class="mermaid-pending" data-diagram="graph TD; A--&gt;B"/);
   assert.match(html, /class="math-pending" data-tex="x\^2 &lt; y" data-display="false"/);
-  assert.match(html, /<input type="checkbox" disabled checked>/);
+  assert.match(html, /<input type="checkbox" class="task-cb" disabled checked>/);
   assert.match(html, /<th style="text-align:center">/);
   assert.match(html, /<td style="text-align:right">/);
   assert.match(html, /<svg width="16" height="16" viewBox="0 0 24 24">/);

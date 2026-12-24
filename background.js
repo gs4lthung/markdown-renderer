@@ -16,3 +16,23 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   chrome.action.setBadgeText({ tabId, text: isMarkdown ? 'MD' : '' });
   chrome.action.setBadgeBackgroundColor({ tabId, color: isMarkdown ? '#0969da' : '#888' });
 });
+
+// Reads the requesting tab's own Markdown file for live reload. Content
+// scripts can't fetch file:// URLs themselves; the service worker can when
+// "Allow access to file URLs" is on. Only the sender's own page URL is ever
+// read, and only Markdown extensions, so this can't be used to read other files.
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!msg || msg.type !== 'mv-read-file') return;
+  const strip = u => (u || '').split('#')[0].split('?')[0];
+  const url = strip(msg.url);
+  const MD_EXTS = /\.(md|markdown|mdown|mkd|mkdn|mdwn|mdtext)$/i;
+  if (sender.id !== chrome.runtime.id || !url.startsWith('file:///') ||
+      url !== strip(sender.url) || !MD_EXTS.test(url)) {
+    reply({ error: 'Not allowed' });
+    return;
+  }
+  fetch(url, { cache: 'no-store' })
+    .then(r => r.text())
+    .then(text => reply({ text }), e => reply({ error: e.message }));
+  return true; // async reply
+});

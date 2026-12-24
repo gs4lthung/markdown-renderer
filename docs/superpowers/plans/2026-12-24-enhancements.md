@@ -1,7 +1,7 @@
 # Enhancement Roadmap
 
 **Date:** 2026-12-24
-**Status:** Phase 1 shipped (980deeb). Phase 2 implemented, pending in-browser check. Phases 3–5 not started.
+**Status:** Phases 1–2 shipped (980deeb, 4030190). Phase 3 implemented and verified end-to-end in Chromium. Phases 4–5 not started.
 
 Findings from a review of the codebase after the DOCX-export merge, verified
 by running the parser against probe inputs.
@@ -66,6 +66,31 @@ Phase 2 notes:
 13. Editor find & replace; draft auto-save to `chrome.storage` with a
     restore prompt.
 14. Interactive task checkboxes that update the source.
+
+Phase 3 notes:
+- Live reload reads the file through the background service worker:
+  verified in Chromium that content-script `fetch`/XHR of `file://` fail,
+  while the service worker succeeds when file access is enabled. The worker
+  only reads the requesting tab's own Markdown file. Polls every 1.5 s while
+  the tab is visible; unsaved edits are never overwritten. Off switch:
+  `chrome.storage.local.liveReload = false` (popup toggle comes in Phase 4).
+- Unsaved-changes dot on the filename; drafts auto-saved per file path
+  (max 20) and offered back on reopen; Ctrl+S works in every mode.
+- Find & replace (Ctrl+F / Ctrl+H while editing): match case, whole word,
+  regex with `$1`/`$<name>` replacements; edits go through the native undo
+  stack. Known gap: the current match isn't highlighted while focus is in
+  the find box (Chrome doesn't paint an unfocused textarea's selection) —
+  would need a highlight overlay behind the textarea.
+- Print: light-theme print stylesheet; Ctrl+P re-renders diagrams in light
+  and loads lazy images first. Printing from the browser menu can't wait
+  for that, so dark-theme diagrams print dark in that path.
+- Fixed while here: Mermaid never loaded on plain-ASCII files — the injected
+  `<script>` inherited the text page's windows-1252 encoding and
+  `mermaid.min.js` failed to parse. Injected scripts now declare UTF-8.
+  The first disk read also re-renders from the real UTF-8 bytes, fixing
+  mis-decoded non-ASCII text.
+- E2E harness (Playwright + bundled Chromium + the unpacked extension) is
+  not committed; it lives outside the repo.
 
 ## Phase 4 — Polish & settings (~1–2 days)
 
