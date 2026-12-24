@@ -431,7 +431,7 @@ function createCtx() {
 }
 
 // ── Run / paragraph helpers ──────────────────────────────────────────────────
-// rpr: { b, i, strike, code, color } → run properties XML
+// rpr: { b, i, strike, code, color, vert } → run properties XML
 function rprXml(rpr) {
   if (!rpr) return "";
   let x = "";
@@ -441,6 +441,8 @@ function rprXml(rpr) {
   if (rpr.i) x += "<w:i/>";
   if (rpr.strike) x += "<w:strike/>";
   if (rpr.color) x += `<w:color w:val="${rpr.color}"/>`;
+  // CT_RPr child order matters: vertAlign comes after color.
+  if (rpr.vert) x += `<w:vertAlign w:val="${rpr.vert}"/>`;
   return x ? `<w:rPr>${x}</w:rPr>` : "";
 }
 
@@ -486,7 +488,12 @@ async function inlineToRuns(node, ctx, rpr) {
       out += await inlineToRuns(child, ctx, { ...rpr, code: true });
       continue;
     }
+    if (tag === "sup" || tag === "sub") {
+      out += await inlineToRuns(child, ctx, { ...rpr, vert: tag === "sup" ? "superscript" : "subscript" });
+      continue;
+    }
     if (tag === "a") {
+      if (child.classList.contains("fn-back")) continue; // footnote ↩ back-links are screen-only
       const href = child.getAttribute("href") || "";
       if (/^https?:|^mailto:/i.test(href)) {
         const id = ctx.addHyperlink(href);
@@ -497,7 +504,8 @@ async function inlineToRuns(node, ctx, rpr) {
       continue;
     }
     if (tag === 'img') { out += await imageRun(child, ctx); continue; }        // defensive: raw inline <img>
-    if (child.classList && child.classList.contains('img-download-btn')) { continue; } // skip UI chrome
+    if (child.classList && (child.classList.contains('img-download-btn') ||
+        child.classList.contains('heading-anchor'))) { continue; } // skip UI chrome
     if (child.classList && child.classList.contains('math-inline')) { out += await mathRun(child, ctx, false); continue; }
     if (child.classList && child.classList.contains('math-block')) { out += await mathRun(child, ctx, false); continue; } // a block $$…$$ div can land mid-line; emit inline so we never nest <w:p> inside a run slot
     if (child.classList && child.classList.contains('math-error')) { out += runXml(child.textContent || '', { code: true, color: 'CF222E' }); continue; }
@@ -869,6 +877,37 @@ async function mathRun(mathEl, ctx, display) {
   }
 }
 
+// ── GitHub alerts & footnotes ────────────────────────────────────────────────
+const ALERT_COLORS = { note: "0969DA", tip: "1A7F37", important: "8250DF", warning: "9A6700", caution: "CF222E" };
+
+// Alert → a bold colored title line plus Quote-styled body paragraphs, all
+// with a left border in the alert's accent color.
+async function alertToOoxml(el, ctx) {
+  const kind = (el.className.match(/md-alert-(\w+)/) || [])[1] || "note";
+  const color = ALERT_COLORS[kind] || ALERT_COLORS.note;
+  const border = `<w:pBdr><w:left w:val="single" w:sz="24" w:space="8" w:color="${color}"/></w:pBdr>`;
+  let out = "";
+  for (const child of el.children) {
+    if (child.classList.contains("md-alert-title")) {
+      out += paragraph("Quote", await inlineToRuns(child, ctx, { b: true, color }), border);
+    } else {
+      out += paragraph("Quote", await inlineToRuns(child, ctx, null), border);
+    }
+  }
+  return out;
+}
+
+// Footnotes → a rule, then one small "n. text" paragraph per note.
+async function footnotesToOoxml(el, ctx) {
+  let out = '<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="D0D7DE"/></w:pBdr></w:pPr></w:p>';
+  const items = [...el.querySelectorAll(":scope > ol > li")];
+  for (let i = 0; i < items.length; i++) {
+    const runs = runXml(`${i + 1}. `, null) + await inlineToRuns(items[i], ctx, null);
+    out += paragraph(null, runs, '<w:spacing w:after="60"/>');
+  }
+  return out;
+}
+
 // ── Block walker: children of .md-body → body XML ────────────────────────────
 async function blocksToOoxml(container, ctx) {
   let out = "";
@@ -891,6 +930,22 @@ async function blocksToOoxml(container, ctx) {
       out += await listToOoxml(el, ctx, 0, null);
     } else if (tag === 'table') {
       out += await tableToOoxml(el, ctx);
+    } else if (el.classList.contains('tbl-wrap')) {
+      // The renderer wraps every table in div.tbl-wrap for horizontal scroll.
+      const t = el.querySelector('table');
+      out += t ? await tableToOoxml(t, ctx) : '';
+    } else if (el.classList.contains('md-frontmatter') || el.classList.contains('heading-anchor')) {
+      // Front matter is metadata, not body content; the anchor is UI chrome.
+    } else if (el.classList.contains('md-alert')) {
+      out += await alertToOoxml(el, ctx);
+    } else if (el.classList.contains('footnotes')) {
+      out += await footnotesToOoxml(el, ctx);
+    } else if (tag === 'dl') {
+      for (const item of el.children) {
+        const t = item.tagName.toLowerCase();
+        if (t === 'dt') out += paragraph(null, await inlineToRuns(item, ctx, { b: true }), '<w:keepNext/>');
+        else if (t === 'dd') out += paragraph(null, await inlineToRuns(item, ctx, null), '<w:ind w:left="720"/>');
+      }
     } else if (el.classList.contains('cb-wrap')) {
       out += codeBlockToOoxml(el, ctx);
     } else if (el.classList.contains('img-wrap')) {
@@ -940,7 +995,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 if (typeof window !== "undefined") {
-  window.MdDocx = { export: exportDocx, version: "diagrams-1" };
+  window.MdDocx = { export: exportDocx, version: "phase2-1" };
   // One-time load marker so you can confirm which build a tab is running:
   // open DevTools on the .md page and check `MdDocx.version`.
   try { console.info("[Markdown Viewer] DOCX export build:", window.MdDocx.version); } catch (e) {}

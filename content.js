@@ -158,6 +158,7 @@ function render(src) {
   renderMathBlocks(mdContent);
   attachImageErrorHandlers(mdContent);
   attachImageDownloadButtons(mdContent);
+  attachHeadingAnchors(mdContent);
 
   // ── Mode switcher ────────────────────────────────────────────────────────
   document.querySelectorAll('.mode-btn').forEach(btn => {

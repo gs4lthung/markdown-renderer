@@ -64,7 +64,10 @@ function buildTOC(container) {
 
       const a = document.createElement('a');
       a.href = '#' + node.h.id;
-      a.textContent = node.h.textContent;
+      // Label from the heading text minus footnote markers ("Intro¹" → "Intro").
+      const label = node.h.cloneNode(true);
+      label.querySelectorAll('.fn-ref, .heading-anchor').forEach(el => el.remove());
+      a.textContent = label.textContent.trim();
       row.appendChild(a);
       li.appendChild(row);
 
@@ -94,6 +97,44 @@ function attachCopyButtons(container) {
         setTimeout(() => { btn.textContent = 'Copy'; btn.classList.remove('copied'); }, 2000);
       }).catch(() => {});
     });
+  });
+}
+
+// Hover "copy link" button on each heading. Icon-only (no text nodes) so it
+// stays out of the TOC labels, search matches and DOCX export.
+const ANCHOR_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>';
+
+function copyText(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(text);
+  }
+  return new Promise((resolve, reject) => {
+    const ta = Object.assign(document.createElement('textarea'), { value: text });
+    ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    ok ? resolve() : reject(new Error('copy failed'));
+  });
+}
+
+function attachHeadingAnchors(container) {
+  container.querySelectorAll('h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]').forEach(h => {
+    if (h.querySelector('.heading-anchor')) return;
+    const btn = document.createElement('button');
+    btn.className = 'heading-anchor';
+    btn.type = 'button';
+    btn.title = 'Copy link to this section';
+    btn.setAttribute('aria-label', 'Copy link to this section');
+    btn.innerHTML = ANCHOR_ICON;
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      const url = location.href.split('#')[0] + '#' + encodeURIComponent(h.id);
+      copyText(url).then(() => showToast('Link copied'), () => showToast('Could not copy link'));
+    });
+    h.appendChild(btn);
   });
 }
 
@@ -204,6 +245,7 @@ function flushPreview() {
   renderMathBlocks(preview);
   attachImageErrorHandlers(preview);
   attachImageDownloadButtons(preview);
+  attachHeadingAnchors(preview);
   scheduleHeadingConnectorUpdate();
 }
 

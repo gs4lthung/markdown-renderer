@@ -1,7 +1,7 @@
 # Enhancement Roadmap
 
 **Date:** 2026-12-24
-**Status:** Phase 1 implemented (pending in-browser check); Phases 2–5 not started
+**Status:** Phase 1 shipped (980deeb). Phase 2 implemented, pending in-browser check. Phases 3–5 not started.
 
 Findings from a review of the codebase after the DOCX-export merge, verified
 by running the parser against probe inputs.
@@ -48,6 +48,14 @@ by running the parser against probe inputs.
    `[!CAUTION]`), styled and supported in DOCX export.
 9. YAML front matter rendered as a collapsible metadata table.
 10. Definition lists; heading anchor "copy link" on hover.
+
+Phase 2 notes:
+- DOCX export: alerts (colored title + left border), footnotes (superscript
+  refs + numbered list), definition lists; front matter is not exported.
+- Fixed while here: DOCX exported every table as one paragraph of text
+  (tables are wrapped in `div.tbl-wrap`); `<sup>`/`<sub>` lost formatting in
+  DOCX; headings containing inline code got ids like `use-ic0` instead of
+  `use-npm-test`, breaking GitHub-style anchor links and split-view sync.
 
 ## Phase 3 — Daily-use workflow (~2–3 days)
 

@@ -17,8 +17,14 @@ function esc(s) {
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
+// Raw text of the inline-code spans parseMarkdown() has tokenized, so a
+// heading like "Use `npm test`" slugs to "use-npm-test" (as on GitHub, and as
+// editor.js computes from the raw line) rather than "use-ic0".
+let _inlineCodeRaw = [];
+
 function slugify(s) {
-  return s.replace(/<[^>]+>/g, '').toLowerCase()
+  return s.replace(/\x00IC(\d+)\x00/g, (_, i) => _inlineCodeRaw[+i] || '')
+    .replace(/\x00FR\d+\x00/g, '').replace(/<[^>]+>/g, '').toLowerCase()
     .replace(/[^\w\s-]/g, '').trim().replace(/[\s]+/g, '-');
 }
 
@@ -434,6 +440,19 @@ function parseTable(lines) {
 
 // ── Block Parser ─────────────────────────────────────────────────────────────
 
+const DD_LINE = /^:[ \t]+\S/;
+
+// Octicon-style 16px glyphs for GitHub alerts (stroke-only so they inherit
+// the alert's accent color via currentColor).
+const ALERT_SVG = body => `<svg class="md-alert-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">${body}</svg>`;
+const ALERT_ICONS = {
+  note: ALERT_SVG('<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>'),
+  tip: ALERT_SVG('<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>'),
+  important: ALERT_SVG('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="7" x2="12" y2="11"/><line x1="12" y1="14" x2="12.01" y2="14"/>'),
+  warning: ALERT_SVG('<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'),
+  caution: ALERT_SVG('<polygon points="7.86 2 16.14 2 22 7.86 22 16.14 16.14 22 7.86 22 2 16.14 2 7.86 7.86 2"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>'),
+};
+
 function parseBlocks(src, idMap = new Map()) {
   src = src.replace(/\r\n|\r/g, '\n');
   const lines = src.split('\n');
@@ -515,6 +534,15 @@ function parseBlocks(src, idMap = new Map()) {
         bqLines.push(lines[i].replace(/^\s*>[ \t]?/, ''));
         i++;
       }
+      // GitHub alert: first line is exactly [!NOTE] / [!TIP] / … (text may
+      // follow on the same line, Obsidian-style).
+      const am = bqLines[0].match(/^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(.*)$/i);
+      if (am) {
+        const kind = am[1].toLowerCase();
+        const body = [am[2], ...bqLines.slice(1)].join('\n');
+        out.push(`<div class="md-alert md-alert-${kind}"><p class="md-alert-title">${ALERT_ICONS[kind]}${kind[0].toUpperCase() + kind.slice(1)}</p>${parseBlocks(body, idMap)}</div>`);
+        continue;
+      }
       out.push(`<blockquote>${parseBlocks(bqLines.join('\n'), idMap)}</blockquote>`);
       continue;
     }
@@ -546,6 +574,34 @@ function parseBlocks(src, idMap = new Map()) {
       continue;
     }
 
+    // Definition list: a term line followed by one or more `: definition`
+    // lines; further term/definition groups may follow after blank lines.
+    if (i + 1 < lines.length && DD_LINE.test(lines[i + 1]) && !DD_LINE.test(line)) {
+      const items = [];
+      while (i < lines.length) {
+        if (!lines[i].trim()) {
+          let j = i;
+          while (j < lines.length && !lines[j].trim()) j++;
+          const continues = j < lines.length &&
+            (DD_LINE.test(lines[j]) || (j + 1 < lines.length && DD_LINE.test(lines[j + 1])));
+          if (!continues) break;
+          i = j;
+          continue;
+        }
+        if (DD_LINE.test(lines[i])) {
+          items.push(`<dd>${parseInline(lines[i].replace(/^:[ \t]+/, ''))}</dd>`);
+          i++;
+        } else if (i + 1 < lines.length && DD_LINE.test(lines[i + 1])) {
+          items.push(`<dt>${parseInline(lines[i].trim())}</dt>`);
+          i++;
+        } else {
+          break;
+        }
+      }
+      out.push(`<dl>${items.join('')}</dl>`);
+      continue;
+    }
+
     // Paragraph — gather until blank line or block-level element
     const paraLines = [];
     while (i < lines.length) {
@@ -559,6 +615,8 @@ function parseBlocks(src, idMap = new Map()) {
       if (/^\s*\d+\.\s/.test(l)) break;
       if (/^\s*>/.test(l)) break;
       if (/^([-*_])\1{2,}\s*$/.test(t)) break;
+      // Next line is a definition: this line starts a definition list.
+      if (paraLines.length && i + 1 < lines.length && DD_LINE.test(lines[i + 1])) break;
       paraLines.push(l);
       i++;
     }
@@ -570,10 +628,121 @@ function parseBlocks(src, idMap = new Map()) {
   return out.join('\n');
 }
 
+// ── Front Matter ─────────────────────────────────────────────────────────────
+// A leading `---` … `---` (or `...`) block whose first line looks like a YAML
+// `key: value`. Without that check, a document that merely opens with a
+// horizontal rule would lose its first section.
+
+function extractFrontMatter(src) {
+  const m = src.match(/^---[ \t]*\n([\s\S]*?)\n(?:---|\.\.\.)[ \t]*(?:\n|$)/);
+  if (!m) return { fields: null, rest: src };
+  const firstLine = m[1].split('\n').find(l => l.trim() && !/^\s*#/.test(l)) || '';
+  if (!/^[\w.-]+[ \t]*:/.test(firstLine)) return { fields: null, rest: src };
+
+  const fields = [];
+  for (const line of m[1].split('\n')) {
+    if (!line.trim() || /^\s*#/.test(line)) continue;
+    const top = line.match(/^([\w.-]+)[ \t]*:[ \t]*(.*)$/);
+    if (top) {
+      fields.push({ key: top[1], value: top[2].trim(), items: [] });
+    } else if (fields.length) {
+      // Indented continuation: list item or nested mapping line.
+      fields[fields.length - 1].items.push(line.trim().replace(/^-\s+/, ''));
+    }
+  }
+  return { fields, rest: src.slice(m[0].length) };
+}
+
+function unquote(v) {
+  return v.replace(/^(["'])([\s\S]*)\1$/, '$2');
+}
+
+function frontMatterValue(f) {
+  let v = f.value;
+  // Inline flow sequence: [a, b, c]
+  const flow = v.match(/^\[(.*)\]$/);
+  if (flow) v = flow[1].split(',').map(x => unquote(x.trim())).filter(Boolean).join(', ');
+  else v = unquote(v);
+  const parts = [v, ...f.items.map(unquote)].filter(Boolean);
+  return parts.join(', ');
+}
+
+function renderFrontMatter(fields) {
+  if (!fields || !fields.length) return '';
+  const rows = fields.map(f =>
+    `<tr><th>${esc(f.key)}</th><td>${esc(frontMatterValue(f))}</td></tr>`
+  ).join('');
+  return `<details class="md-frontmatter"><summary>Front matter</summary>` +
+    `<div class="tbl-wrap"><table><tbody>${rows}</tbody></table></div></details>\n`;
+}
+
+// ── Footnotes ────────────────────────────────────────────────────────────────
+// Definitions (`[^label]: text`, plus indented continuation lines) are pulled
+// out before block parsing; references become \x00FR<n>\x00 tokens that are
+// numbered in order of first appearance once the body HTML exists.
+
+function extractFootnotes(src) {
+  const defs = new Map();
+  const kept = [];
+  const lines = src.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^\[\^([^\]\s]+)\]:[ \t]?(.*)$/);
+    if (!m) { kept.push(lines[i]); continue; }
+    const parts = [m[2]];
+    while (i + 1 < lines.length && /^(?: {2,}|\t)\S/.test(lines[i + 1])) {
+      parts.push(lines[++i].trim());
+    }
+    if (!defs.has(m[1])) defs.set(m[1], parts.join('\n'));
+  }
+  if (!defs.size) return { src, labels: [], defs };
+
+  const labels = [...defs.keys()];
+  const body = kept.join('\n').replace(/\[\^([^\]\s]+)\](?!:)/g, (m, label) => {
+    const idx = labels.indexOf(label);
+    return idx === -1 ? m : `\x00FR${idx}\x00`;
+  });
+  return { src: body, labels, defs };
+}
+
+function renderFootnotes(html, labels, defs) {
+  if (!labels.length) return html;
+  const order = [];               // label indices by first appearance
+  const refCount = new Map();     // label index -> references so far
+  const slugOf = idx => slugify(labels[idx]) || String(idx + 1);
+
+  html = html.replace(/\x00FR(\d+)\x00/g, (_, raw) => {
+    const idx = +raw;
+    if (!refCount.has(idx)) { order.push(idx); refCount.set(idx, 0); }
+    const k = refCount.get(idx) + 1;
+    refCount.set(idx, k);
+    const n = order.indexOf(idx) + 1;
+    const slug = slugOf(idx);
+    const refId = k === 1 ? `fnref-${slug}` : `fnref-${slug}-${k}`;
+    return `<sup class="fn-ref"><a href="#fn-${slug}" id="${refId}">${n}</a></sup>`;
+  });
+  if (!order.length) return html; // definitions with no references: omit, like GitHub
+
+  const items = order.map(idx => {
+    const slug = slugOf(idx);
+    const backs = [];
+    for (let k = 1; k <= refCount.get(idx); k++) {
+      const refId = k === 1 ? `fnref-${slug}` : `fnref-${slug}-${k}`;
+      backs.push(`<a href="#${refId}" class="fn-back" aria-label="Back to reference">↩${k > 1 ? `<sup>${k}</sup>` : ''}</a>`);
+    }
+    const text = parseInline(defs.get(labels[idx])).replace(/\x00FR\d+\x00/g, '');
+    return `<li id="fn-${slug}">${text} ${backs.join(' ')}</li>`;
+  }).join('');
+  return `${html}\n<div class="footnotes"><hr><ol>${items}</ol></div>`;
+}
+
 // ── Markdown Entry Point ─────────────────────────────────────────────────────
 
 function parseMarkdown(src) {
   src = src.replace(/\r\n|\r/g, '\n');
+
+  // 0. Front matter (rendered as a collapsible table above the body)
+  const fm = extractFrontMatter(src);
+  src = fm.rest;
 
   // Store for restoring later
   const inlineCodes = [];
@@ -608,14 +777,24 @@ function parseMarkdown(src) {
   });
 
   // 2. Extract inline code
+  _inlineCodeRaw = [];
   src = src.replace(/`([^`\n]+?)`/g, (_, code) => {
     const id = inlineCodes.length;
+    _inlineCodeRaw.push(code);
     inlineCodes.push(esc(code));
     return `\x00IC${id}\x00`;
   });
 
+  // 2b. Pull out footnote definitions; references become tokens
+  const fn = extractFootnotes(src);
+  src = fn.src;
+
   // 3. Process blocks
   src = parseBlocks(src);
+
+  // 3b. Number footnote references and append the footnotes list (before
+  // inline-code restore, so code spans inside definitions are restored too)
+  src = renderFootnotes(src, fn.labels, fn.defs);
 
   // 4. Restore inline code
   src = src.replace(/\x00IC(\d+)\x00/g, (_, i) =>
@@ -645,7 +824,7 @@ function parseMarkdown(src) {
     return `<div class="math-pending" data-tex="${esc(tex)}" data-display="true">${esc('$$' + tex + '$$')}</div>`;
   });
 
-  return sanitizeHtml(src);
+  return sanitizeHtml(renderFrontMatter(fm.fields) + src);
 }
 
 // ── HTML Sanitizer ───────────────────────────────────────────────────────────
@@ -662,7 +841,7 @@ const SAFE_TAGS = new Set([
   'sup', 'sub', 'br', 'hr', 'blockquote', 'ul', 'ol', 'li', 'label', 'input',
   'div', 'span', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'pre',
   'code', 'button', 'img',
-  'svg', 'path', 'polyline', 'line', 'circle', 'rect', 'g',
+  'svg', 'path', 'polyline', 'polygon', 'line', 'circle', 'rect', 'g',
   // Common inline HTML in READMEs
   'details', 'summary', 'kbd', 'b', 'i', 'u', 's', 'ins', 'small', 'abbr',
   'cite', 'q', 'var', 'samp', 'dl', 'dt', 'dd', 'figure', 'figcaption',
@@ -690,6 +869,7 @@ const TAG_ATTRS = {
   svg: ['width', 'height', 'viewbox', 'fill', 'stroke', 'stroke-width', 'aria-hidden', 'xmlns'],
   path: ['d', 'fill', 'stroke', 'stroke-width'],
   polyline: ['points', 'fill', 'stroke', 'stroke-width'],
+  polygon: ['points', 'fill', 'stroke', 'stroke-width'],
   line: ['x1', 'y1', 'x2', 'y2', 'stroke', 'stroke-width'],
   circle: ['cx', 'cy', 'r', 'fill', 'stroke', 'stroke-width'],
   rect: ['x', 'y', 'width', 'height', 'rx', 'ry', 'fill', 'stroke', 'stroke-width'],
@@ -787,8 +967,11 @@ function sanitizeHtml(html) {
 // the current filename) — kept as a parameter rather than reading `location`
 // directly so this file stays DOM-free and testable under Node.
 function getDocTitle(src, fallback) {
-  const m = src.match(/^#\s+(.+)/m);
-  return m ? m[1].replace(/[*_`]/g, '') : fallback;
+  const { fields, rest } = extractFrontMatter(src.replace(/\r\n|\r/g, '\n'));
+  const m = rest.match(/^#\s+(.+)/m);
+  if (m) return m[1].replace(/[*_`]/g, '');
+  const t = fields && fields.find(f => f.key.toLowerCase() === 'title');
+  return t && frontMatterValue(t) ? frontMatterValue(t) : fallback;
 }
 
 // Expose for Node (tests); in the browser `module` is undefined and this is a
@@ -798,5 +981,6 @@ if (typeof module !== 'undefined' && module.exports) {
     esc, slugify, highlight, parseEmojis, parseMath,
     parseInline, parseList, parseTable, parseBlocks,
     parseMarkdown, getDocTitle, sanitizeHtml, isSafeUrl,
+    extractFrontMatter, extractFootnotes,
   };
 }
